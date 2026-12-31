@@ -9,10 +9,10 @@ TYCHO is designed to help students reason through orbital mechanics and attitude
 ## Quick Start
 
 1. Open the TYCHO course link posted on Canvas.
-2. Enter the course access code from Canvas if prompted.
+2. Sign in with your access ID and the class password from your instructor.
 3. Choose a learning mode.
 4. For AI chat or newly generated study materials, open **API Key**, select a provider, enter a key, and click **Save & Test**.
-5. Ask a question, paste a problem, or open **Study Tools**.
+5. Ask a question, paste a problem, or open **Study**.
 
 TYCHO itself does not require a separate account. A provider account and API key are normally required for AI chat and live generation. Curated flashcards and quizzes can be used without an API key.
 
@@ -28,7 +28,7 @@ TYCHO is designed not to provide final answers to graded problems or complete wo
 
 ## Study Tools
 
-Open the **Study Tools** tab to use:
+Open the **Study** tab to use:
 
 - **Curated flashcards:** instructor-provided cards that work without an API key.
 - **Curated quizzes:** textbook-grounded practice questions that work without an API key.
@@ -134,7 +134,7 @@ TYCHO keeps recent conversation turns in active context and creates compact cont
 
 ## Privacy and API-Key Handling
 
-**When the course relay is turned on** (`RELAY_URL` in `index.html`; see [relay/README.md](relay/README.md)), students need only the class password. Messages and textbook excerpts then travel through the course's Cloudflare relay to Penn State's AI service. The relay does not save them. Students do not enter a key or choose a provider or model, so the parts of this guide about API keys and providers do not apply.
+**When the course relay is turned on** (`RELAY_URL` in `index.html`; see [relay/README.md](relay/README.md)), students sign in with an access ID and the class password, and TYCHO saves a log of each session for the instructor, without the student's name or ID. Messages and textbook excerpts then travel through the course's Cloudflare relay to Penn State's AI service. The relay does not save them. Students do not enter a key or choose a provider or model, so the parts of this guide about API keys and providers do not apply.
 
 - The API key is stored for the current browser tab/session, not permanently by TYCHO.
 - The selected provider and model may remain saved in the browser, but the API key is kept separately.
@@ -203,3 +203,10 @@ If TYCHO gives incorrect guidance, cites an irrelevant section, goes outside the
 ---
 
 *Tycho Brahe's meticulous naked-eye observations gave Johannes Kepler the data needed to derive the laws of planetary motion that underpin much of orbital mechanics.*
+
+## Interface Files
+
+TYCHO has no build step. The look lives in two files that must be uploaded beside `index.html`:
+
+- `tycho.css`: every style. Colours, glass and spacing are variables at the top of the file.
+- `tycho-sky.svg`: the backdrop, showing Earth's limb and a Hohmann transfer.

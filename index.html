@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#1E407C">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0a1e47">
 <title>TYCHO — AERSP 450 AI Teaching Assistant</title>
 <script>
 MathJax = {
@@ -18,1078 +18,44 @@ MathJax = {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-chtml.min.js"></script>
 <script src="tycho-rag.js"></script>
 <script src="tycho-tutor.js"></script>
-<style>
-  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=DM+Sans:wght@300;400;500;600&display=swap');
-
-  :root {
-    --psu-navy: #1E407C;
-    --psu-blue: #009CDE;
-    --psu-light: #EEF4FB;
-    --psu-accent: #96BEE6;
-    --bg: #F7F9FC;
-    --surface: #FFFFFF;
-    --border: #D8E4F0;
-    --border-strong: #B7CCE1;
-    --text-primary: #0D1B2A;
-    --text-secondary: #4A6080;
-    --text-muted: #8AA0B8;
-    --tycho-bubble: #EEF4FB;
-    --student-bubble: #1E407C;
-    --radius: 12px;
-    --radius-sm: 8px;
-  }
-
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-
-  body {
-    font-family: 'DM Sans', sans-serif;
-    background: var(--bg);
-    color: var(--text-primary);
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    font-size: 16px;
-  }
-
-  /* ── Header ── */
-  #header {
-    background: var(--psu-navy);
-    padding: 0 24px;
-    min-height: 64px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    border-bottom: 3px solid var(--psu-blue);
-  }
-
-  #header-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .tycho-logo {
-    width: 40px;
-    height: 40px;
-    background: var(--psu-blue);
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: 'DM Mono', monospace;
-    font-size: 14px;
-    font-weight: 500;
-    color: white;
-    letter-spacing: -0.5px;
-  }
-
-  .header-title {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .header-name {
-    font-size: 17px;
-    font-weight: 600;
-    color: white;
-    letter-spacing: 0.3px;
-  }
-
-  .header-sub {
-    font-size: 12px;
-    color: var(--psu-accent);
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
-  }
-
-  #header-right {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .mode-pill {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    background: rgba(255,255,255,0.1);
-    border: 2px solid rgba(255,255,255,0.28);
-    border-radius: 20px;
-    min-height: 42px;
-    padding: 6px 12px 6px 10px;
-  }
-
-  .mode-label {
-    font-size: 12px;
-    color: var(--psu-accent);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-  }
-
-  #mode-select {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 14px;
-    font-weight: 500;
-    color: white;
-    background: transparent;
-    border: none;
-    outline: none;
-    cursor: pointer;
-    padding: 0;
-  }
-
-  #mode-select option { color: var(--text-primary); background: white; }
-
-  .settings-btn {
-    background: rgba(255,255,255,0.1);
-    border: 2px solid rgba(255,255,255,0.28);
-    border-radius: var(--radius-sm);
-    min-height: 42px;
-    padding: 8px 12px;
-    color: white;
-    font-size: 14px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-family: 'DM Sans', sans-serif;
-    transition: background 0.15s;
-  }
-  .settings-btn:hover { background: rgba(255,255,255,0.2); }
-
-  /* ── API Key Panel ── */
-  #api-panel {
-    background: var(--surface);
-    border-bottom: 2px solid var(--border-strong);
-    padding: 14px 24px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-shrink: 0;
-  }
-
-  #api-panel.hidden { display: none; }
-
-  .api-label {
-    font-size: 13px;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    font-weight: 500;
-  }
-
-  #provider-select {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 14px;
-    min-height: 44px;
-    padding: 8px 12px;
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-    color: var(--text-primary);
-    cursor: pointer;
-    outline: none;
-  }
-
-  #api-key-input {
-    flex: 1;
-    font-family: 'DM Mono', monospace;
-    font-size: 14px;
-    min-height: 44px;
-    padding: 9px 12px;
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-    color: var(--text-primary);
-    outline: none;
-    transition: border-color 0.15s;
-  }
-  #api-key-input:focus { border-color: var(--psu-blue); }
-
-  #save-key-btn {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 14px;
-    font-weight: 500;
-    min-height: 44px;
-    padding: 9px 16px;
-    background: var(--psu-navy);
-    color: white;
-    border: none;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    transition: background 0.15s;
-    white-space: nowrap;
-  }
-  #save-key-btn:hover { background: var(--psu-blue); }
-
-  #clear-key-btn {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 13px;
-    min-height: 44px;
-    padding: 9px 12px;
-    color: var(--text-secondary);
-    background: transparent;
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  #clear-key-btn:hover { color: #B71C1C; border-color: #EF9A9A; }
-
-  .key-status {
-    font-size: 12px;
-    padding: 6px 10px;
-    border-radius: 20px;
-    white-space: nowrap;
-  }
-  .key-status.set { background: #E6F4EA; color: #1B5E20; }
-  .key-status.unset { background: #FFF3E0; color: #E65100; }
-
-  /* ── Chat area ── */
-  #chat-area {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    scroll-behavior: smooth;
-  }
-  #chat-area.hidden { display: none; }
-
-  /* ── Welcome card ── */
-  #welcome {
-    background: var(--surface);
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius);
-    padding: 28px 32px;
-    max-width: 640px;
-    align-self: center;
-    text-align: center;
-    margin-top: 20px;
-  }
-
-  .welcome-icon {
-    width: 56px;
-    height: 56px;
-    background: var(--psu-navy);
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: 'DM Mono', monospace;
-    font-size: 20px;
-    color: white;
-    margin: 0 auto 16px;
-  }
-
-  .welcome-title {
-    font-size: 22px;
-    font-weight: 600;
-    color: var(--psu-navy);
-    margin-bottom: 6px;
-  }
-
-  .welcome-sub {
-    font-size: 16px;
-    color: var(--text-secondary);
-    line-height: 1.6;
-    margin-bottom: 20px;
-  }
-
-  .welcome-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    justify-content: center;
-  }
-
-  .chip {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 14px;
-    min-height: 44px;
-    padding: 9px 16px;
-    background: var(--psu-light);
-    color: var(--psu-navy);
-    border-radius: 20px;
-    border: 2px solid var(--psu-accent);
-    cursor: pointer;
-    transition: all 0.15s;
-    font-weight: 500;
-  }
-  .chip:hover { background: var(--psu-navy); color: white; border-color: var(--psu-navy); }
-
-  /* ── Messages ── */
-  .msg-row {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-    animation: fadeUp 0.2s ease;
-    width: min(100%, 960px);
-    margin-inline: auto;
-  }
-
-  @keyframes fadeUp {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  .msg-row.student { flex-direction: row-reverse; }
-
-  .msg-avatar {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px;
-    font-weight: 600;
-    flex-shrink: 0;
-    margin-top: 2px;
-  }
-
-  .msg-avatar.tycho { background: var(--psu-navy); color: white; font-family: 'DM Mono', monospace; }
-  .msg-avatar.student { background: var(--psu-blue); color: white; }
-
-  .msg-bubble {
-    max-width: 100%;
-    padding: 14px 18px;
-    border-radius: var(--radius);
-    font-size: 16px;
-    line-height: 1.65;
-  }
-
-  .msg-bubble.tycho {
-    background: var(--tycho-bubble);
-    border: 2px solid var(--border-strong);
-    border-top-left-radius: 4px;
-    color: var(--text-primary);
-  }
-
-  .msg-bubble.student {
-    background: var(--student-bubble);
-    color: white;
-    border-top-right-radius: 4px;
-  }
-
-  .msg-bubble p { margin-bottom: 8px; }
-  .msg-bubble p:last-child { margin-bottom: 0; }
-  .msg-bubble strong { font-weight: 600; }
-  .msg-bubble em { font-style: italic; }
-
-  .msg-bubble code {
-    font-family: 'DM Mono', monospace;
-    font-size: 14px;
-    background: rgba(0,0,0,0.06);
-    padding: 1px 5px;
-    border-radius: 4px;
-  }
-
-  .msg-bubble.student code { background: rgba(255,255,255,0.15); }
-
-  .msg-meta {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-top: 4px;
-    padding: 0 4px;
-  }
-  .msg-row.student .msg-meta { text-align: right; }
-
-  /* thinking indicator */
-  .thinking {
-    display: flex;
-    gap: 4px;
-    padding: 14px 16px;
-    align-items: center;
-  }
-  .thinking span {
-    width: 6px; height: 6px;
-    background: var(--psu-blue);
-    border-radius: 50%;
-    animation: bounce 1.2s infinite;
-  }
-  .thinking span:nth-child(2) { animation-delay: 0.2s; }
-  .thinking span:nth-child(3) { animation-delay: 0.4s; }
-  @keyframes bounce {
-    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
-    30% { transform: translateY(-5px); opacity: 1; }
-  }
-
-  /* ── Input bar ── */
-  #input-bar {
-    background: var(--surface);
-    border-top: 2px solid var(--border-strong);
-    padding: 14px 24px calc(14px + env(safe-area-inset-bottom));
-    display: flex;
-    gap: 10px;
-    align-items: flex-end;
-    flex-shrink: 0;
-  }
-
-  #msg-input {
-    flex: 1;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 16px;
-    padding: 12px 16px;
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius);
-    background: var(--bg);
-    color: var(--text-primary);
-    resize: none;
-    outline: none;
-    max-height: 120px;
-    min-height: 48px;
-    line-height: 1.5;
-    transition: border-color 0.15s;
-  }
-  #msg-input:focus { border-color: var(--psu-blue); }
-  #msg-input::placeholder { color: var(--text-muted); }
-
-  #send-btn {
-    width: 48px;
-    height: 48px;
-    background: var(--psu-navy);
-    border: none;
-    border-radius: var(--radius);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: background 0.15s, transform 0.1s;
-    flex-shrink: 0;
-  }
-  #send-btn:hover { background: var(--psu-blue); }
-  #send-btn:active { transform: scale(0.95); }
-  #send-btn:disabled { background: var(--border); cursor: not-allowed; }
-
-  #send-btn svg { width: 18px; height: 18px; fill: white; }
-
-  #reset-btn {
-    width: 48px;
-    height: 48px;
-    background: var(--bg);
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    color: var(--text-secondary);
-    transition: all 0.15s;
-  }
-  #reset-btn:hover { background: var(--psu-light); color: var(--psu-navy); border-color: var(--psu-accent); }
-  #reset-btn:title::after { content: "New conversation"; }
-
-  #footer-note {
-    text-align: center;
-    font-size: 12px;
-    color: var(--text-muted);
-    padding: 6px 24px;
-    background: var(--surface);
-    border-top: 1px solid var(--border-strong);
-    flex-shrink: 0;
-  }
-
-  #ai-disclaimer {
-    background: #FFF8E1;
-    border-top: 1px solid #E8C04D;
-    color: #654B20;
-    font-size: 11px;
-    line-height: 1.25;
-    padding: 4px 16px;
-    text-align: center;
-    flex-shrink: 0;
-  }
-  #ai-disclaimer strong { color: #4E3713; }
-
-  /* ── AI study-tool loading overlay ── */
-  #study-loading {
-    position: fixed;
-    inset: 0;
-    z-index: 850;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: rgba(247, 249, 252, 0.76);
-    backdrop-filter: blur(2px);
-  }
-  #study-loading.hidden { display: none; }
-  .study-loading-card {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    width: min(420px, 100%);
-    padding: 18px 20px;
-    color: var(--text-primary);
-    background: var(--surface);
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius);
-    box-shadow: 0 12px 32px rgba(0, 38, 93, 0.18);
-  }
-  .study-spinner {
-    width: 30px;
-    height: 30px;
-    flex: 0 0 30px;
-    border: 4px solid #D6E4F2;
-    border-top-color: var(--psu-blue);
-    border-radius: 50%;
-    animation: study-spin 0.8s linear infinite;
-  }
-  .study-loading-text { font-size: 15px; font-weight: 600; color: var(--psu-navy); }
-  .study-loading-sub { margin-top: 2px; font-size: 12px; color: var(--text-secondary); }
-  @keyframes study-spin { to { transform: rotate(360deg); } }
-
-  /* ── Scrollbar ── */
-  #chat-area::-webkit-scrollbar { width: 4px; }
-  #chat-area::-webkit-scrollbar-track { background: transparent; }
-  #chat-area::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
-
-  /* ── Mode badge ── */
-  .mode-badge {
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 600;
-    padding: 2px 8px;
-    border-radius: 20px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 6px;
-  }
-  .mode-badge.socratic { background: #FFF3E0; color: #E65100; }
-  .mode-badge.guided { background: #E8F5E9; color: #1B5E20; }
-  .mode-badge.conceptual { background: #E3F2FD; color: #0D47A1; }
-
-  /* no-key warning */
-  .warn-bar {
-    background: #FFF8E1;
-    border-bottom: 2px solid #FFD45C;
-    padding: 10px 24px;
-    font-size: 14px;
-    color: #795548;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-  .warn-bar.hidden { display: none; }
-  .warn-bar a { color: var(--psu-navy); font-weight: 500; }
-
-  /* ── Sources line under TYCHO replies ── */
-  .sources-line {
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px dashed var(--border);
-    font-size: 13px;
-    color: var(--text-secondary);
-    line-height: 1.5;
-  }
-
-  /* ── Tabs ── */
-  .tab-switch {
-    display: flex;
-    background: rgba(255,255,255,0.1);
-    border: 2px solid rgba(255,255,255,0.28);
-    border-radius: 20px;
-    padding: 2px;
-  }
-  .tab-btn {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 14px;
-    font-weight: 500;
-    min-height: 38px;
-    padding: 7px 16px;
-    border: none;
-    border-radius: 18px;
-    background: transparent;
-    color: var(--psu-accent);
-    cursor: pointer;
-    transition: all 0.15s;
-  }
-  .tab-btn.active { background: white; color: var(--psu-navy); }
-
-  /* ── Textbook badge ── */
-  .book-badge {
-    font-size: 12px;
-    padding: 6px 10px;
-    border-radius: 20px;
-    background: rgba(255,255,255,0.1);
-    border: 2px solid rgba(255,255,255,0.28);
-    color: var(--psu-accent);
-    white-space: nowrap;
-  }
-  .book-badge.ok { background: rgba(46,125,50,0.35); color: #C8E6C9; border-color: rgba(200,230,201,0.4); }
-
-  /* ── Export menu ── */
-  .export-menu {
-    position: absolute;
-    top: 40px;
-    right: 0;
-    background: var(--surface);
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    box-shadow: 0 6px 20px rgba(13,27,42,0.15);
-    min-width: 240px;
-    z-index: 50;
-    overflow: hidden;
-  }
-  .export-menu.hidden { display: none; }
-  .export-item {
-    width: 100%;
-    border: none;
-    background: var(--surface);
-    text-align: left;
-    font-family: 'DM Sans', sans-serif;
-    padding: 12px 16px;
-    font-size: 14px;
-    color: var(--text-primary);
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .export-item:hover { background: var(--psu-light); }
-  .export-sub { font-size: 12px; color: var(--text-muted); }
-  .export-privacy {
-    padding: 10px 16px 12px;
-    border-top: 1px solid var(--border-strong);
-    background: #FFF8E1;
-    color: #654B20;
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  .resume-notice {
-    max-width: 760px;
-    margin: 12px auto;
-    padding: 12px 16px;
-    border: 2px solid #8FB3D9;
-    border-radius: var(--radius-sm);
-    background: #EDF5FC;
-    color: #17365D;
-    font-size: 14px;
-    line-height: 1.5;
-  }
-
-  /* ── Study Tools panel ── */
-  #study-area {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    max-width: 860px;
-    width: 100%;
-    align-self: center;
-  }
-  #study-area.hidden { display: none; }
-
-  .study-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-  .study-title { font-size: 24px; font-weight: 600; color: var(--psu-navy); }
-  .study-sub { font-size: 14px; color: var(--text-secondary); margin-top: 6px; max-width: 560px; line-height: 1.55; }
-
-  #topic-select {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 15px;
-    min-height: 46px;
-    padding: 10px 12px;
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text-primary);
-    cursor: pointer;
-    outline: none;
-    min-width: 280px;
-  }
-
-  .study-toolrow { display: flex; gap: 8px; flex-wrap: wrap; }
-  .study-tool-btn {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 14px;
-    font-weight: 500;
-    min-height: 44px;
-    padding: 10px 18px;
-    background: var(--psu-navy);
-    color: white;
-    border: none;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-  .study-tool-btn:hover { background: var(--psu-blue); }
-  .study-tool-btn.secondary { background: var(--surface); color: var(--psu-navy); border: 2px solid var(--border-strong); }
-  .study-tool-btn.secondary:hover { background: var(--psu-light); }
-  .study-tool-btn:disabled { background: var(--border); cursor: not-allowed; }
-
-  #study-content { display: flex; flex-direction: column; gap: 14px; }
-  .study-empty { color: var(--text-secondary); font-size: 16px; text-align: center; padding: 40px 0; }
-
-  /* ── Flashcards (3D flip) ── */
-  .flash-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-  .flash-card {
-    width: 100%;
-    max-width: 560px;
-    height: 280px;
-    perspective: 1200px;
-    cursor: pointer;
-  }
-  .flash-inner {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    transition: transform 0.5s;
-    transform-style: preserve-3d;
-  }
-  .flash-card.flipped .flash-inner { transform: rotateY(180deg); }
-  .flash-face {
-    position: absolute;
-    inset: 0;
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
-    border-radius: var(--radius);
-    border: 2px solid var(--border-strong);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 28px 32px;
-    text-align: center;
-    font-size: 18px;
-    line-height: 1.7;
-    overflow-y: auto;
-  }
-  .flash-face.front { background: var(--surface); color: var(--text-primary); }
-  .flash-face.back { background: var(--psu-navy); color: white; transform: rotateY(180deg); font-size: 17px; }
-  .flash-face .flip-hint { font-size: 13px; color: var(--text-muted); position: absolute; bottom: 12px; }
-  .flash-face.back .flip-hint { color: var(--psu-accent); }
-
-  .flash-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
-  .flash-nav {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 14px;
-    min-height: 44px;
-    padding: 10px 16px;
-    border-radius: var(--radius-sm);
-    border: 2px solid var(--border-strong);
-    background: var(--surface);
-    color: var(--text-primary);
-    cursor: pointer;
-  }
-  .flash-nav:hover { background: var(--psu-light); }
-  .flash-nav.got { border-color: #A5D6A7; color: #1B5E20; }
-  .flash-nav.got:hover { background: #E8F5E9; }
-  .flash-nav.miss { border-color: #FFCC80; color: #E65100; }
-  .flash-nav.miss:hover { background: #FFF3E0; }
-  .flash-count { font-size: 14px; color: var(--text-secondary); }
-
-  /* ── Quiz ── */
-  .quiz-q {
-    background: var(--surface);
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius);
-    padding: 20px 24px;
-  }
-  .quiz-q-text { font-size: 17px; font-weight: 600; margin-bottom: 16px; line-height: 1.55; }
-  .quiz-opt {
-    display: block;
-    width: 100%;
-    text-align: left;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 16px;
-    min-height: 48px;
-    padding: 12px 14px;
-    margin-bottom: 8px;
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-    color: var(--text-primary);
-    cursor: pointer;
-    transition: all 0.15s;
-    line-height: 1.5;
-  }
-  .quiz-opt:hover:not(:disabled) { border-color: var(--psu-blue); background: var(--psu-light); }
-  .quiz-opt.correct { background: #E8F5E9; border-color: #66BB6A; color: #1B5E20; }
-  .quiz-opt.wrong { background: #FFEBEE; border-color: #EF9A9A; color: #B71C1C; }
-  .quiz-opt:disabled { cursor: default; }
-  .quiz-explain {
-    margin-top: 10px;
-    padding: 12px 14px;
-    background: var(--psu-light);
-    border-radius: var(--radius-sm);
-    font-size: 15px;
-    line-height: 1.6;
-    color: var(--text-primary);
-  }
-  .quiz-score { font-size: 16px; font-weight: 600; color: var(--psu-navy); text-align: center; padding: 10px; }
-
-  /* ── Study guide output ── */
-  .guide-box {
-    background: var(--surface);
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius);
-    padding: 24px 28px;
-    font-size: 16px;
-    line-height: 1.7;
-  }
-  .guide-box h2 { font-size: 21px; color: var(--psu-navy); margin: 14px 0 8px; }
-  .guide-box h3 { font-size: 18px; color: var(--psu-navy); margin: 12px 0 6px; }
-  .guide-box ul, .guide-box ol { padding-left: 20px; margin: 8px 0; }
-  .guide-box li { margin-bottom: 5px; }
-
-  .study-note {
-    font-size: 14px;
-    color: var(--text-secondary);
-    background: #FFF8E1;
-    border: 2px solid #FFD45C;
-    border-radius: var(--radius-sm);
-    padding: 10px 14px;
-    line-height: 1.6;
-  }
-  .study-note a { color: var(--psu-navy); font-weight: 500; cursor: pointer; text-decoration: underline; }
-
-  /* ── Access gate ── */
-  .gate {
-    position: fixed;
-    inset: 0;
-    background: linear-gradient(160deg, var(--psu-navy) 0%, var(--psu-blue) 100%);
-    z-index: 1000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .gate.hidden { display: none; }
-  .gate-card {
-    background: var(--surface);
-    border-radius: var(--radius);
-    padding: 40px 44px;
-    width: 92%;
-    max-width: 400px;
-    text-align: center;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.35);
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .gate-logo { font-size: 40px; }
-  .gate-title { font-size: 26px; font-weight: 700; color: var(--psu-navy); letter-spacing: 2px; }
-  .gate-sub { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
-  #gate-input {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 15px;
-    padding: 12px 14px;
-    border: 2px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    outline: none;
-    text-align: center;
-  }
-  #gate-input:focus { border-color: var(--psu-blue); }
-  .gate-btn {
-    font-family: 'DM Sans', sans-serif;
-    font-size: 15px;
-    font-weight: 600;
-    padding: 12px;
-    background: var(--psu-navy);
-    color: white;
-    border: none;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-  }
-  .gate-btn:hover { background: var(--psu-blue); }
-  .gate-err { font-size: 12.5px; color: #C62828; min-height: 16px; }
-  .gate-hint { font-size: 11.5px; color: var(--text-muted); }
-
-  /* ── Consent start screen ── */
-  .consent {
-    position: fixed; inset: 0; z-index: 9998;
-    display: flex; align-items: center; justify-content: center;
-    background: var(--psu-navy);
-    padding: 20px;
-  }
-  .consent.hidden { display: none; }
-  .consent-card {
-    background: #fff; border-radius: 16px; padding: 34px 30px;
-    max-width: 460px; width: 100%;
-    box-shadow: 0 18px 50px rgba(0,0,0,.28);
-    text-align: left;
-  }
-  .consent-logo { font-size: 34px; text-align: center; }
-  .consent-title {
-    font-size: 20px; font-weight: 700; color: var(--psu-navy);
-    text-align: center; margin-top: 4px;
-  }
-  .consent-body {
-    font-size: 14px; line-height: 1.55; color: var(--text-secondary);
-    margin: 16px 0 6px;
-  }
-  .consent-body b { color: var(--psu-navy); }
-  .consent-list {
-    font-size: 13px; line-height: 1.5; color: var(--text-secondary);
-    margin: 10px 0 4px; padding-left: 18px;
-  }
-  .consent-list li { margin-bottom: 4px; }
-  .consent-actions {
-    display: flex; flex-direction: column; gap: 10px; margin-top: 20px;
-  }
-  .consent-btn {
-    padding: 13px 16px; border: none; border-radius: 10px;
-    font-size: 14.5px; font-weight: 600; cursor: pointer;
-    font-family: inherit; transition: background .15s, border-color .15s;
-  }
-  .consent-btn.primary { background: var(--psu-navy); color: #fff; }
-  .consent-btn.primary:hover { background: var(--psu-blue); }
-  .consent-btn.secondary {
-    background: #fff; color: var(--psu-navy);
-    border: 1.5px solid var(--psu-navy);
-  }
-  .consent-btn.secondary:hover { background: var(--psu-light); }
-  .consent-foot {
-    font-size: 11.5px; color: var(--text-muted); line-height: 1.5;
-    margin-top: 14px; text-align: center;
-  }
-  @media (max-width: 520px) {
-    .consent-card { padding: 26px 20px; }
-  }
-
-  :focus-visible {
-    outline: 3px solid var(--psu-blue);
-    outline-offset: 2px;
-  }
-
-  @media (max-width: 1024px) {
-    #header {
-      height: auto;
-      min-height: 64px;
-      padding: 10px 16px;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-    #header-left { flex: 1 1 auto; }
-    #header-right { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
-    #chat-area { padding: 20px 18px; }
-    .msg-row > div:last-child { max-width: 84% !important; }
-    #study-area { max-width: none; padding: 20px 18px; }
-  }
-
-  @media (max-width: 720px) {
-    #header { padding: 9px 12px; }
-    .header-sub, .book-badge { display: none; }
-    #header-right { justify-content: flex-start; gap: 7px; }
-    .tab-switch { flex: 1 1 100%; }
-    .tab-btn { flex: 1; }
-    .mode-pill { flex: 1 1 auto; justify-content: center; }
-    .settings-btn { flex: 0 0 auto; }
-
-    #api-panel {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 7px;
-      max-height: 55dvh;
-      overflow-y: auto;
-      padding: 12px;
-    }
-    #provider-select, #model-input, #api-key-input,
-    #save-key-btn, #clear-key-btn { width: 100% !important; }
-    #provider-select, #model-input, #api-key-input, #topic-select { font-size: 16px !important; }
-    .key-status { align-self: flex-start; }
-    .warn-bar { flex-wrap: wrap; padding: 10px 12px; }
-
-    #chat-area { padding: 14px 12px; gap: 14px; }
-    #welcome { width: 100%; margin-top: 0; padding: 22px 16px; }
-    .welcome-title { font-size: 24px; }
-    .welcome-sub { font-size: 16px; }
-    .welcome-chips { flex-direction: column; }
-    .chip { width: 100%; border-radius: var(--radius-sm); }
-    .msg-row > div:last-child { max-width: 90% !important; }
-
-    #input-bar { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 8px; }
-    #msg-input { padding: 11px 12px; }
-    #ai-disclaimer { font-size: 10.5px; padding: 4px 10px; text-align: left; }
-    #footer-note { padding: 5px 12px; }
-
-    #study-area { padding: 16px 12px; }
-    .study-header { align-items: stretch; flex-direction: column; }
-    #topic-select { min-width: 0; width: 100%; }
-    .study-tool-btn { flex: 1 1 calc(50% - 8px); }
-    .flash-card { height: clamp(270px, 44dvh, 340px); }
-    .flash-face { padding: 24px 18px 38px; }
-    .quiz-q, .guide-box { padding: 18px 16px; }
-    .export-menu { position: fixed; top: auto; right: 12px; left: 12px; bottom: 12px; }
-    .gate-card { padding: 30px 22px; }
-  }
-
-  @media (max-width: 430px) {
-    .header-title { min-width: 0; }
-    .header-name { font-size: 16px; }
-    .mode-label { display: none; }
-    .settings-btn { font-size: 13px; padding-inline: 10px; }
-    .msg-avatar { width: 32px; height: 32px; font-size: 11px; }
-    .msg-row { gap: 7px; }
-    .msg-row > div:last-child { max-width: 92% !important; }
-    .msg-bubble { padding: 12px 14px; }
-    #footer-note { display: none; }
-    .study-tool-btn { flex-basis: 100%; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-  }
-
-  /* unsent messages and retries */
-  .msg-row.msg-unsent .msg-bubble { opacity: 0.55; }
-  .retry-btn {
-    display: inline-block;
-    margin-top: 4px;
-    padding: 8px 16px;
-    border: 1px solid var(--psu-navy);
-    border-radius: 6px;
-    background: var(--psu-navy);
-    color: #fff;
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .retry-btn:focus-visible { outline: 3px solid var(--psu-blue); outline-offset: 2px; }
-  .thinking-note { margin-left: 8px; font-size: 13px; }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;600;700&family=Red+Hat+Mono&family=Red+Hat+Text:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<link rel="stylesheet" href="tycho.css">
 </head>
 <body>
 
 <!-- Course access gate -->
 <div id="gate" class="gate hidden">
   <div class="gate-card">
-    <div class="gate-logo">🔭</div>
+    <div class="gate-logo" aria-hidden="true"></div>
     <div class="gate-title">TYCHO</div>
     <div class="gate-sub">AERSP 450 · Orbit &amp; Attitude Dynamics · Penn State</div>
-    <input type="password" id="gate-input" placeholder="Course access code" autocomplete="off"
+    <input type="text" id="gate-id" placeholder="Your access ID" aria-label="Your access ID" autocomplete="off"
+           autocapitalize="none" autocorrect="off" spellcheck="false"
+           onkeydown="if(event.key==='Enter')document.getElementById('gate-input').focus()">
+    <input type="password" id="gate-input" placeholder="Class password" aria-label="Class password" autocomplete="off"
            onkeydown="if(event.key==='Enter')checkGate()">
-    <button class="gate-btn" onclick="checkGate()">Enter</button>
+    <button class="gate-btn" onclick="checkGate()">Sign in</button>
     <div class="gate-err" id="gate-err"></div>
-    <div class="gate-hint">The access code is on the course Canvas page.</div>
+    <div class="gate-hint">Your instructor gives you the ID and password. TYCHO saves a log of each study session, without your name or ID.</div>
   </div>
 </div>
 
 <!-- Data-collection notice -->
 <div id="consent" class="consent hidden">
   <div class="consent-card">
-    <div class="consent-logo">🔭</div>
-    <div class="consent-title">Heads up</div>
+    <div class="consent-logo" aria-hidden="true"></div>
+    <div class="consent-title">Before you start</div>
     <div class="consent-body">
-      To help improve this tool, TYCHO collects an <b>anonymous log of your study session</b> —
-      your chat with TYCHO, the study modes and tools you use, and your quiz and flashcard activity.
+      TYCHO <b>saves a log of every study session</b>: what you and TYCHO write, the study tools you use,
+      and your quiz and flashcard activity.
     </div>
     <ul class="consent-list">
-      <li><b>No personal information is included</b> — not your name, email, login, PSU ID, or API key.</li>
-      <li>The log is used by the course instructor to improve TYCHO and understand how students learn with it.</li>
+      <li>Your instructor uses the logs to improve TYCHO and to see where students get stuck.</li>
+      <li><b>Your name and access ID are not added to the log.</b> Your ID is only used to check that you may sign in and to limit daily use.</li>
+      <li>The log includes whatever you type, so leave out names, ID numbers and anything private.</li>
+      <li>Your messages are answered by Penn State’s AI service.</li>
     </ul>
     <div class="consent-actions">
       <button class="consent-btn primary" onclick="resolveConsent()">Got it — continue</button>
@@ -1100,10 +66,11 @@ MathJax = {
   </div>
 </div>
 
-<!-- Header -->
+<!-- Header, settings and notices float over the conversation -->
+<div id="dock-top">
 <div id="header">
   <div id="header-left">
-    <div class="tycho-logo">TY</div>
+    <div class="tycho-logo" aria-hidden="true"></div>
     <div class="header-title">
       <span class="header-name">TYCHO</span>
       <span class="header-sub">AERSP 450 · Orbit &amp; Attitude Dynamics</span>
@@ -1112,21 +79,13 @@ MathJax = {
   <div id="header-right">
     <div class="tab-switch" role="tablist" aria-label="TYCHO sections">
       <button class="tab-btn active" id="tab-chat" role="tab" aria-selected="true" aria-controls="chat-area" onclick="switchTab('chat')">Chat</button>
-      <button class="tab-btn" id="tab-study" role="tab" aria-selected="false" aria-controls="study-area" onclick="switchTab('study')">Study Tools</button>
+      <button class="tab-btn" id="tab-study" role="tab" aria-selected="false" aria-controls="study-area" onclick="switchTab('study')">Study</button>
     </div>
-    <span class="book-badge" id="book-badge" aria-live="polite" title="Loading course textbook index…">📚 Loading…</span>
-    <div class="mode-pill">
-      <label class="mode-label" for="mode-select">Mode</label>
-      <select id="mode-select" onchange="onModeChange()">
-        <option value="socratic">Full Socratic</option>
-        <option value="guided" selected>Guided Hints</option>
-        <option value="conceptual">Conceptual Only</option>
-      </select>
-    </div>
-    <div style="position:relative">
-      <button class="settings-btn" onclick="toggleExportMenu()" title="Save or resume a TYCHO session">
+    <span class="book-badge" id="book-badge" aria-live="polite" title="Loading course textbook index…">Loading textbook…</span>
+    <div class="menu-anchor">
+      <button class="settings-btn" onclick="toggleExportMenu()" title="Save or resume a TYCHO session" aria-label="Session">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        Session
+        <span>Session</span>
       </button>
       <div id="export-menu" class="export-menu hidden">
         <button type="button" class="export-item" onclick="chooseSessionFile()">Resume a session<span class="export-sub">Import a TYCHO .json log or .md transcript</span></button>
@@ -1136,9 +95,9 @@ MathJax = {
       </div>
       <input id="session-file-input" type="file" accept=".json,.md,application/json,text/markdown,text/plain" hidden onchange="importSessionFile(event)">
     </div>
-    <button class="settings-btn" onclick="toggleApiPanel()">
+    <button class="settings-btn" onclick="toggleApiPanel()" title="AI settings" aria-label="AI settings">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      API Key
+      <span>API Key</span>
     </button>
   </div>
 </div>
@@ -1148,7 +107,7 @@ MathJax = {
   <label class="api-label" for="provider-select">Provider</label>
   <select id="provider-select" onchange="onProviderChange()"></select>
   <label class="api-label" for="model-input">Model</label>
-  <input type="text" id="model-input" placeholder="model name" style="width:210px;font-family:'DM Mono',monospace;font-size:12px;padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);color:var(--text-primary);outline:none;" />
+  <input type="text" id="model-input" placeholder="model name" />
   <label class="api-label" for="api-key-input">API Key</label>
   <input type="password" id="api-key-input" placeholder="Paste your API key" />
   <button id="save-key-btn" onclick="saveAndTest()">Save &amp; Test</button>
@@ -1162,6 +121,8 @@ MathJax = {
   <a href="https://platform.openai.com/api-keys" target="_blank">OpenAI</a>,
   <a href="https://console.anthropic.com/" target="_blank">Anthropic</a>, or
   <a href="https://aistudio.google.com/apikey" target="_blank">Google AI Studio</a>.
+</div>
+
 </div>
 
 <!-- Chat -->
@@ -1191,13 +152,13 @@ MathJax = {
       <div class="study-title">Study Tools</div>
       <div class="study-sub">Curated, textbook-grounded flashcards and quizzes work without an API key. Study guides and fresh generation use your AI provider and require reliable Kluever or Schaub &amp; Junkins retrieval.</div>
     </div>
-    <select id="topic-select" onchange="onTopicChange()"></select>
+    <select id="topic-select" aria-label="Study topic" onchange="onTopicChange()"></select>
   </div>
   <div class="study-toolrow">
-    <button class="study-tool-btn" id="btn-flash" onclick="startFlashcards()">🃏 Flashcards</button>
-    <button class="study-tool-btn" id="btn-quiz" onclick="startQuiz()">✅ Quiz</button>
-    <button class="study-tool-btn" id="btn-guide" onclick="generateStudyGuide()">📄 Study Guide</button>
-    <button class="study-tool-btn secondary" id="btn-missed" onclick="startMissedReview()" title="Review flashcards you previously marked as missed">🔁 Review missed</button>
+    <button class="study-tool-btn" id="btn-flash" onclick="startFlashcards()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="13" height="14" rx="2.5"/><path d="M8 3.5h10A2.5 2.5 0 0 1 20.5 6v11"/></svg>Flashcards</button>
+    <button class="study-tool-btn" id="btn-quiz" onclick="startQuiz()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.7L16 9.5"/></svg>Quiz</button>
+    <button class="study-tool-btn" id="btn-guide" onclick="generateStudyGuide()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9.5 13h6M9.5 17h6"/></svg>Study Guide</button>
+    <button class="study-tool-btn secondary" id="btn-missed" onclick="startMissedReview()" title="Review flashcards you previously marked as missed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.7L4 15.5M4 20v-4.5h4.5"/></svg>Review missed</button>
   </div>
   <div id="study-content">
     <div class="study-empty">Pick a topic above, then choose a tool.</div>
@@ -1214,15 +175,29 @@ MathJax = {
   </div>
 </div>
 
-<!-- Input -->
+<!-- Message box -->
+<div id="dock-bottom">
 <div id="input-bar">
-  <button id="reset-btn" onclick="resetConversation()" title="New conversation" aria-label="Start a new conversation">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 .49-3.51"></path></svg>
-  </button>
-  <textarea id="msg-input" rows="1" aria-label="Message TYCHO" placeholder="Ask a question about orbital mechanics, attitude dynamics, maneuvers..." onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
-  <button id="send-btn" onclick="sendMessage()" title="Send" aria-label="Send message">
-    <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-  </button>
+  <div class="composer">
+    <textarea id="msg-input" rows="1" aria-label="Message TYCHO" placeholder="Ask about orbits, attitude or maneuvers" onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+    <div class="composer-row">
+      <button id="reset-btn" onclick="resetConversation()" title="New conversation" aria-label="Start a new conversation">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span>New chat</span>
+      </button>
+      <div class="mode-pill">
+        <label class="mode-label" for="mode-select">Mode</label>
+        <select id="mode-select" onchange="onModeChange()">
+          <option value="socratic">Full Socratic</option>
+          <option value="guided" selected>Guided Hints</option>
+          <option value="conceptual">Conceptual Only</option>
+        </select>
+      </div>
+      <button id="send-btn" onclick="sendMessage()" title="Send" aria-label="Send message">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+      </button>
+    </div>
+  </div>
 </div>
 
 <div id="ai-disclaimer" role="note" aria-label="AI accuracy notice">
@@ -1232,6 +207,19 @@ MathJax = {
 <div id="footer-note">
   Penn State · AERSP 450 · TYCHO AI Teaching Assistant · Your key is kept for this tab and sent directly to your selected provider
 </div>
+</div>
+
+<script>
+// The conversation scrolls underneath the header and message box, so it needs to know their heights.
+(() => {
+  const sync = () => ['dock-top', 'dock-bottom'].forEach(id =>
+    document.body.style.setProperty('--' + id, document.getElementById(id).offsetHeight + 'px'));
+  const watcher = new ResizeObserver(sync);
+  watcher.observe(document.getElementById('dock-top'));
+  watcher.observe(document.getElementById('dock-bottom'));
+  sync();
+})();
+</script>
 
 <script>
 // ── Provider registry — edit here as models change ──
@@ -1329,12 +317,11 @@ const PROVIDERS = {
   }
 };
 
-// ══════════════════ ANONYMOUS SESSION SUBMISSION (opt-in) ══════════════════
-// Paste your submission URL between the quotes to turn this on (Power Automate or
-// Google Apps Script). While it is empty, the notice is skipped and nothing is
-// submitted — the app behaves exactly as before. See the setup guide for steps.
-const SUBMISSION_ENDPOINT = 'https://default7cf48d453ddb4389a9c1c115526eb5.2e.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/5cefef9feccd43a099777fde8a585c9c/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=Y_I52DFfx7UuYcYT6oL6L4NLIN3CzOA-vPpHC7RBh5E';
-const NOTICE_VERSION = '2026.08-notice-1';
+// ══════════════════ SESSION LOGS ══════════════════
+// Logs go through the relay, which holds the storage address (LOG_URL in relay/README.md).
+// Never put that address in this file: anyone could read it and send made-up logs.
+const SUBMISSION_ENDPOINT = RELAY_ON ? RELAY_URL + '/log' : '';
+const NOTICE_VERSION = '2026.12-notice-2';
 let collectionConsent = false;      // true once the student acknowledges the notice this session
 let consentElapsedMs = null;
 
@@ -1374,7 +361,10 @@ const logSessionId = makeSessionId();
 const logSessionStarted = performance.now();
 let logSequence = 0;
 
-let relayToken = RELAY_ON ? readRelayToken() : '';
+let courseId = 'aersp450';    // must match an ACCESS_ list in the relay
+let relayToken = '';
+let relayCourses = [];        // the courses this person may use
+if (RELAY_ON) restoreSignIn();
 
 // With the relay on, students never deal with keys, providers or models. The relay is the only
 // choice, and a key left over from an earlier version is forgotten.
@@ -1387,18 +377,38 @@ if (RELAY_ON) {
 }
 if (!PROVIDERS[provider]) { provider = 'groq'; customModel = ''; }
 
-function readRelayToken() {
+// A sign-in lasts for this tab only, and ends when the tab is closed.
+function restoreSignIn() {
+  localStorage.removeItem('tycho_relay');   // left by an earlier version
   try {
-    const saved = JSON.parse(localStorage.getItem('tycho_relay') || 'null');
-    return saved && saved.url === RELAY_URL && saved.expires > Date.now() ? saved.token : '';
-  } catch (e) { return ''; }
+    const saved = JSON.parse(sessionStorage.getItem('tycho_sign_in') || 'null');
+    if (saved && saved.url === RELAY_URL && saved.expires > Date.now()) {
+      relayToken = saved.token;
+      relayCourses = saved.courses;
+    }
+  } catch (e) {}
+}
+// Fetches a private course file, such as relayCourseFile('spcv', 'question_bank.json').
+async function relayCourseFile(course, name) {
+  const res = await fetch(RELAY_URL + '/file', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${relayToken}` },
+    body: JSON.stringify({ course, name })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error?.message || `The course file could not be loaded (${res.status}).`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 }
 function usingRelay() { return !!PROVIDERS[provider].relay; }
 function providerReady() { return usingRelay() ? !!relayToken : !!apiKey; }
 function showGate(message) {
   document.getElementById('gate').classList.remove('hidden');
   document.getElementById('gate-err').textContent = message || '';
-  document.getElementById('gate-input').focus();
+  document.getElementById('gate-id').focus();
 }
 
 function makeSessionId() {
@@ -1855,40 +865,45 @@ Remember: a student who can solve the next problem alone is the only measure of 
 const KEY_MASK = '••••••••••••••••••••';
 
 // ══════════════════ COURSE ACCESS GATE ══════════════════
-// The relay checks the class password, so nothing about it is stored in this file.
+// The relay checks the ID and class password, so nothing about them is stored in this file.
 // While there is no relay, no password opens the page. That closed state is a notice, not
 // real protection: the files of a static site can always be downloaded.
 function checkGate() {
-  if (RELAY_ON) relayLogin(document.getElementById('gate-input').value.trim());
+  if (RELAY_ON) relayLogin(document.getElementById('gate-id').value.trim(), document.getElementById('gate-input').value.trim());
 }
 
 function showClosed() {
   document.getElementById('gate').classList.remove('hidden');
+  document.getElementById('gate-id').style.display = 'none';
   document.getElementById('gate-input').style.display = 'none';
   document.querySelector('.gate-btn').style.display = 'none';
   document.querySelector('.gate-hint').textContent =
     'TYCHO is closed while it is being updated. Your instructor will announce when it reopens.';
 }
 
-async function relayLogin(password) {
+async function relayLogin(id, password) {
   const err = document.getElementById('gate-err');
   const btn = document.querySelector('.gate-btn');
-  if (!password || btn.disabled) return;
+  if (btn.disabled) return;
+  if (!id || !password) { err.textContent = 'Enter both your access ID and the class password.'; return; }
   btn.disabled = true;
   err.textContent = 'Checking…';
   try {
     const res = await fetch(RELAY_URL + '/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password })
+      body: JSON.stringify({ id, password })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.token) {
-      err.textContent = data.error?.message || 'TYCHO could not check the password. Please try again.';
+      err.textContent = data.error?.message || 'TYCHO could not sign you in. Please try again.';
       return;
     }
     relayToken = data.token;
-    localStorage.setItem('tycho_relay', JSON.stringify({ url: RELAY_URL, token: data.token, expires: data.expires }));
+    relayCourses = data.courses || [];
+    sessionStorage.setItem('tycho_sign_in', JSON.stringify({ url: RELAY_URL, token: relayToken, expires: data.expires, courses: relayCourses }));
+    document.getElementById('gate-id').value = '';
+    flushPendingSubmission();
     err.textContent = '';
     document.getElementById('gate').classList.add('hidden');
     if (!collectionConsent) showConsent();
@@ -1903,7 +918,6 @@ async function relayLogin(password) {
 window.onload = () => {
   localStorage.removeItem('tycho_access');   // left by the old access code
   if (!RELAY_ON) {
-    flushPendingSubmission();   // still deliver a log saved before the site closed
     showClosed();
     return;
   }
@@ -1920,7 +934,7 @@ window.onload = () => {
   retrievalLoading = (ragAvailable ? TychoRAG.init('textbook_chunks.json', 'course_scope.json') : Promise.reject(new Error('retrieval script unavailable')))
     .then(() => {
       const b = document.getElementById('book-badge');
-      b.textContent = '📚 Textbook loaded';
+      b.textContent = 'Textbook loaded';
       b.classList.add('ok');
       b.title = 'Full textbook index loaded with soft syllabus relevance boosts';
       const loadedScope = TychoRAG.getScope();
@@ -1932,7 +946,7 @@ window.onload = () => {
     .catch(err => {
       console.warn('TychoRAG failed:', err);
       const b = document.getElementById('book-badge');
-      b.textContent = '📚 Textbook unavailable';
+      b.textContent = 'Textbook unavailable';
       b.title = 'The textbook index failed to load. Chat remains available without textbook excerpts.';
       logEvent('retrieval_index_failed', { error: err.message || 'unknown error' });
     });
@@ -2132,11 +1146,16 @@ function addMessage(role, content, mode) {
   row.appendChild(wrapper);
 
   chatArea.appendChild(row);
-  chatArea.scrollTop = chatArea.scrollHeight;
+  // Show a reply from its first line; a long one would otherwise open at its end.
+  const reveal = () => {
+    if (role === 'tycho') row.scrollIntoView({ block: 'start' });
+    else chatArea.scrollTop = chatArea.scrollHeight;
+  };
+  reveal();
 
-  // Typeset MathJax
+  // Typeset MathJax, then settle again because equations change the height
   if (window.MathJax?.typesetPromise) {
-    MathJax.typesetPromise([bubble]).catch(console.error);
+    MathJax.typesetPromise([bubble]).then(reveal).catch(console.error);
   }
 
   return bubble;
@@ -2338,7 +1357,7 @@ async function sendMessage() {
 
   if (!providerReady()) {
     logEvent('chat_send_blocked', { reason: 'provider_not_configured', mode: getMode() });
-    if (usingRelay()) { showGate('Please enter the class password.'); return; }
+    if (usingRelay()) { showGate('Please sign in.'); return; }
     document.getElementById('api-panel').classList.remove('hidden');
     document.getElementById('warn-bar').classList.remove('hidden');
     return;
@@ -2570,7 +1589,7 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${relay ? relayToken : apiKey}`
     },
-    body: JSON.stringify(relay ? { messages } : {
+    body: JSON.stringify(relay ? { course: courseId, messages } : {
       model: modelName,
       messages,
       ...requestLimits(baseUrl, modelName, messages)
@@ -2581,8 +1600,8 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
     const err = await res.json().catch(() => ({}));
     if (relay && res.status === 401) {   // password changed, or the sign-in expired
       relayToken = '';
-      localStorage.removeItem('tycho_relay');
-      showGate('Please enter the class password again.');
+      sessionStorage.removeItem('tycho_sign_in');
+      showGate('Please sign in again.');
     }
     throw new TychoTutor.ReplyError(err.error?.message || `The AI service answered with error ${res.status}.`, res.status);
   }
@@ -2950,11 +1969,11 @@ function exportSessionLog() {
   downloadFile(`tycho_experience_${logSessionId.slice(0, 8)}.json`, JSON.stringify(log, null, 2), 'application/json');
 }
 
-// ══════════════════ ANONYMOUS SUBMISSION (only when the student consented) ══════════════════
+// ══════════════════ SENDING THE LOG (only after the notice is acknowledged) ══════════════════
 const PENDING_KEY = 'tycho_pending_submission';
 
 function submissionPayload() {
-  const log = buildSessionLog('anonymous session log, disclosed to students by notice and used by the instructor to improve the tool');
+  const log = buildSessionLog('session log without name or access ID, disclosed to students by notice and used by the instructor to improve the tool');
   log.collection = {
     basis: 'notice',
     scope: 'single session',
@@ -2964,38 +1983,43 @@ function submissionPayload() {
   return JSON.stringify(log);
 }
 
-// Fired as the page is closing/backgrounding. sendBeacon is built for exactly this
-// moment; text/plain avoids a CORS preflight that beacons and Apps Script can't do.
-// A copy is stashed locally so a missed beacon is retried on the next visit.
-function beaconSubmit() {
+// text/plain avoids a CORS preflight, which a closing page has no time for. Browsers refuse
+// keepalive bodies over 64 KB, so a longer log is sent normally and may be cut off by closing.
+function sendLog(payload) {
+  const body = JSON.stringify({ token: relayToken, log: JSON.parse(payload) });
+  return fetch(SUBMISSION_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body,
+    keepalive: new Blob([body]).size < 60000
+  });
+}
+
+// Fired as the page is closing or going to the background. A copy is stashed locally,
+// so a log that did not arrive is sent again at the next sign-in on this browser.
+function submitLog() {
   if (!collectionConsent || !SUBMISSION_ENDPOINT) return;
   let payload;
   try { payload = submissionPayload(); } catch (e) { return; }
   try { localStorage.setItem(PENDING_KEY, payload); } catch (e) {}
-  try {
-    const blob = new Blob([payload], { type: 'text/plain;charset=utf-8' });
-    navigator.sendBeacon(SUBMISSION_ENDPOINT, blob);
-  } catch (e) {}
+  if (relayToken) sendLog(payload).catch(() => {});
 }
 
-// On load, retry any log from a PREVIOUS session whose beacon may not have arrived.
-// The receiver de-duplicates by session id, so a double-send is harmless.
+// Sends a log left by a PREVIOUS session. The receiver de-duplicates by session id,
+// so a double send is harmless.
 function flushPendingSubmission() {
-  if (!SUBMISSION_ENDPOINT) return;
+  if (!SUBMISSION_ENDPOINT || !relayToken) return;
   let pending;
-  try { pending = localStorage.getItem(PENDING_KEY); } catch (e) { return; }
-  if (!pending) return;
   try {
-    if (JSON.parse(pending)?.session?.id === logSessionId) return; // current session — leave it for beaconSubmit
-  } catch (e) {}
-  fetch(SUBMISSION_ENDPOINT, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: pending,
-    keepalive: true
-  }).then(() => { try { localStorage.removeItem(PENDING_KEY); } catch (e) {} })
-    .catch(() => {});
+    pending = localStorage.getItem(PENDING_KEY);
+    if (!pending || JSON.parse(pending)?.session?.id === logSessionId) return;
+  } catch (e) { return; }
+  sendLog(pending).then(res => {
+    // Keep it unless it was saved, or can never be accepted. A newer log may have replaced it.
+    if ((res.ok || res.status === 400 || res.status === 413) && localStorage.getItem(PENDING_KEY) === pending) {
+      localStorage.removeItem(PENDING_KEY);
+    }
+  }).catch(() => {});
 }
 
 // Data-collection notice handlers
@@ -3013,9 +2037,9 @@ function resolveConsent() {
   document.getElementById('msg-input')?.focus();
 }
 
-window.addEventListener('pagehide', beaconSubmit);
+window.addEventListener('pagehide', submitLog);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') beaconSubmit();
+  if (document.visibilityState === 'hidden') submitLog();
 });
 
 // ══════════════════ STUDY TOOLS ══════════════════
@@ -3314,7 +2338,7 @@ async function withRetries(request, onRetry) {
 
 function requireKey() {
   if (!providerReady()) {
-    if (usingRelay()) { showGate('Please enter the class password.'); return false; }
+    if (usingRelay()) { showGate('Please sign in.'); return false; }
     document.getElementById('study-content').insertAdjacentHTML('afterbegin',
       '<div class="study-note">This tool uses your AI provider — set your API key first (button in the top right).</div>');
     return false;

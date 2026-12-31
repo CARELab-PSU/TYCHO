@@ -10,7 +10,8 @@ The relay is a small program that sits between TYCHO and Penn State's AI gateway
 student's browser  --class password-->  relay (holds the key)  --key-->  Penn State gateway
 ```
 
-- Students type the class password once. The relay checks it and gives their browser a 7-day pass.
+- Students type their access ID and the class password. The relay checks both, and lets that browser tab in for up to 12 hours.
+- Each course has its own list of allowed IDs. Taking someone off a list works at once.
 - TYCHO sends each question with that pass. The relay adds the key and forwards only the question.
 - The key never goes to the browser, to this repository or into an error message.
 
@@ -18,11 +19,11 @@ student's browser  --class password-->  relay (holds the key)  --key-->  Penn St
 
 ## What it does and does not protect
 
-It protects the key itself, fixes the model and answer length, and limits use: 1,500 requests a day for the class, 300 a day and 30 a minute per sign-in, and 100 wrong passwords per network every 15 minutes.
+It protects the key itself, fixes the model and answer length, and limits use: 1,500 requests a day for the class, 300 a day and 30 a minute per person, and 100 failed sign-ins per network every 15 minutes.
 
-It does not stop students from sharing the password, and someone who has it could send questions that skip TYCHO's teaching rules. The class daily limit bounds what that can cost. If the password leaks, change it: every pass stops working at once.
+It does not stop a student from giving away an ID along with the password, though everyone using that ID shares one daily limit. Someone who can sign in could send questions that skip TYCHO's teaching rules. The class daily limit bounds what that can cost. If the password leaks, change it: everyone is signed out at once.
 
-The relay saves no questions or answers. Its database holds only counters, with network addresses scrambled.
+The relay saves no questions, answers or logs. Its database holds only counters, with IDs and network addresses scrambled. The allowed lists themselves are readable by anyone who can open your Cloudflare account, which is a reason to use random codes instead of Penn State IDs.
 
 ## Setup
 
@@ -35,8 +36,12 @@ Before you start, confirm with whoever issued the key that it may power an app f
 5. In the Worker's **Settings > Variables and Secrets**, add these two, choosing the type **Secret** for both, then deploy:
    - `PSU_API_KEY`: your Penn State key
    - `CLASS_PASSWORD`: the class password, at least 12 characters. Do not reuse the old access code, because a weak fingerprint of it is public in this repository's history.
-6. Open the [relay check page](https://carelab-psu.github.io/TYCHO/relay/check.html), enter the Worker's address (it ends in `.workers.dev`) and the class password, and press **Check**. It shows whether sign-in works and which model answered, while TYCHO stays closed.
-7. Copy the Worker's address into `RELAY_URL` near the top of the script in `index.html`, with no slash at the end. Until you do this, TYCHO stays closed to everyone; this step reopens it with the new class password.
+6. In the same place, add one list for each course, choosing the type **Text**: `ACCESS_AERSP450`, `ACCESS_SPCV` or `ACCESS_MCA`. Paste in the allowed IDs, separated by spaces, commas or new lines; a column copied from a spreadsheet works. Put your own ID in every list. Capital letters matter. A list can hold about 5 KB, or several hundred IDs.
+7. To collect session logs, add a **Secret** named `LOG_URL` with the address of your Power Automate flow. The old address is public in this repository's history, so make a new one and turn the old one off.
+8. Open the [relay check page](https://carelab-psu.github.io/TYCHO/relay/check.html), enter the Worker's address (it ends in `.workers.dev`), your access ID and the class password, and press **Check**. It shows whether sign-in works and which model answered, while TYCHO stays closed.
+9. Copy the Worker's address into `RELAY_URL` near the top of the script in `index.html`, with no slash at the end. Until you do this, TYCHO stays closed to everyone; this step reopens it with the new sign-in.
+
+Course files that must not be public go in an R2 bucket, which you can add later. Create one named `tycho-files` under **Storage & databases > R2**, upload each file under its course id (for example `spcv/question_bank.json`), and bind it to the Worker with the variable name `FILES`. R2 has a free allowance, but Cloudflare asks you to go through a checkout to turn it on.
 
 Enter the key and password only in Cloudflare. Never put them in a file, a commit or a chat.
 
@@ -55,16 +60,17 @@ Add any of these as a plain **Text** variable to override the default in `worker
 | `MAX_OUTPUT_TOKENS` | `4096` | Longest answer, including hidden reasoning |
 | `ALLOWED_ORIGINS` | `https://carelab-psu.github.io` | Sites allowed to call the relay, comma-separated |
 | `CLASS_DAILY_LIMIT` | `1500` | Requests a day, whole class |
-| `SESSION_DAILY_LIMIT` | `300` | Requests a day, per sign-in |
-| `SESSION_MINUTE_LIMIT` | `30` | Requests a minute, per sign-in |
-| `FAILED_LOGIN_LIMIT` | `100` | Wrong passwords per network, per 15 minutes |
-| `TOKEN_DAYS` | `7` | How long a sign-in lasts |
+| `PERSON_DAILY_LIMIT` | `300` | Requests a day, per person |
+| `PERSON_MINUTE_LIMIT` | `30` | Requests a minute, per person |
+| `FAILED_LOGIN_LIMIT` | `100` | Failed sign-ins per network, per 15 minutes |
+| `SIGN_IN_HOURS` | `12` | Longest a sign-in lasts; closing the tab ends it sooner |
 
 Days reset at midnight UTC.
 
 ## Everyday tasks
 
+- **Add or remove someone:** edit that course's `ACCESS_` list in Cloudflare and deploy.
 - **Change the password:** edit `CLASS_PASSWORD` in Cloudflare and deploy. Nothing on GitHub changes.
-- **Replace the key:** edit `PSU_API_KEY` the same way. Students will need to enter the password again.
+- **Replace the key:** edit `PSU_API_KEY` the same way. Students will need to sign in again.
 - **Turn it off quickly:** set `CLASS_DAILY_LIMIT` to `0`.
 - **Something fails:** the Worker's **Logs** show the gateway's status code for each model. 401 means the key or `KEY_HEADER` is wrong; 404 means `GATEWAY_URL` or `MODEL` is wrong.
