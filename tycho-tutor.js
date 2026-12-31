@@ -176,18 +176,42 @@ const TychoTutor = (() => {
   // named it. A number that fails is taken out rather than left to send a student to the wrong page.
   const BOOK_NAME = "(?:Kluever(?:[\u2019']s)?|Schaub(?:\\s*(?:&|and)\\s*Junkins)?(?:[\u2019']s?)?)";
   const NUMBER = "\\d{1,2}\\.\\d{1,2}(?:\\.\\d{1,2})?";
-  const REFERENCE = `(?:(${BOOK_NAME}),?\\s*)?(?:in\\s+)?(?:Sections?|Secs?\\.|\u00a7{1,2})\\s*(${NUMBER}(?:(?:\\s*(?:,\\s*and|,\\s*or|,|and|or|&|\u2013|-|to|through)\\s*)(?:Sections?\\s*|\u00a7\\s*)?${NUMBER})*)(?:\\s*\\(pp?\\.[^()]*\\))?(?:\\s+(?:of|in)\\s+(${BOOK_NAME}))?`;
+  const MARKED = `(?:\\*{1,2}${NUMBER}\\*{1,2}|${NUMBER})`;   // "Section **2.4**"
+  const REFERENCE = `(?:(${BOOK_NAME}),?\\s*(?:in\\s+)?)?(?:Sections?|Secs?\\.|\u00a7{1,2})\\s*(${MARKED}(?:(?:\\s*(?:,\\s*and|,\\s*or|,|and|or|&|\u2013|-|to|through)\\s*)(?:Sections?\\s*|\u00a7\\s*)?${MARKED})*)(?:\\s*\\(pp?\\.[^()]*\\))?(?:\\s+(?:of|in)\\s+(${BOOK_NAME}))?`;
+
+  // "2.3\u20132.5" also points at 2.4, so a range is checked section by section.
+  function everySection(text) {
+    const found = [...text.matchAll(new RegExp(NUMBER, "g"))];
+    return found.flatMap((match, i) => {
+      if (!i) return [match[0]];
+      const between = text.slice(found[i - 1].index + found[i - 1][0].length, match.index);
+      const from = found[i - 1][0].split(".").map(Number);
+      const to = match[0].split(".").map(Number);
+      const last = to.length - 1;
+      const inside = [];
+      if (/[\u2013-]|to|through/i.test(between) && from.length === to.length && from.slice(0, last).join() === to.slice(0, last).join()) {
+        for (let n = from[last] + 1; n < to[last]; n++) inside.push([...to.slice(0, last), n].join("."));
+      }
+      return [...inside, match[0]];
+    });
+  }
 
   function checkCitations(reply, sections, studentText) {
     const allowed = (sections || []).map(s => /^(Kluever|Schaub & Junkins) \u00a7(\d+(?:\.\d+)+)/.exec(s)).filter(Boolean)
       .map(match => ({ book: match[1][0], number: match[2] }));
-    const named = new Set([...String(studentText || "").matchAll(new RegExp(`(?:sections?|sec\\.?|chapter|ch\\.?|\u00a7)\\s*(${NUMBER})`, "gi"))].map(match => match[1]));
-    const supported = (number, book) => named.has(number) || allowed.some(entry =>
-      (!book || entry.book === book[0]) && (entry.number === number || entry.number.startsWith(number + ".")));
+    const bookKey = name => name ? name[0].toUpperCase() : "";
+    const named = [...String(studentText || "").matchAll(new RegExp(
+      `(?:(${BOOK_NAME}),?\\s*)?(?:sections?|sec\\.?|chapter|ch\\.?|\u00a7)\\s*(${NUMBER})(?:\\s+(?:of|in)\\s+(${BOOK_NAME}))?`, "gi"))]
+      .map(match => ({ book: bookKey(match[1] || match[3]), number: match[2] }));
+    const supported = (number, name) => {
+      const book = bookKey(name);
+      return named.some(entry => entry.number === number && (!book || !entry.book || entry.book === book)) ||
+        allowed.some(entry => (!book || entry.book === book) && (entry.number === number || entry.number.startsWith(number + ".")));
+    };
     const removed = [];
 
     const judge = (book, numbers) => {
-      const all = numbers.match(new RegExp(NUMBER, "g"));
+      const all = everySection(numbers);
       const kept = all.filter(number => supported(number, book));
       return { all, kept };
     };
@@ -213,7 +237,7 @@ const TychoTutor = (() => {
           if (kept.length) return `${book ? book + " " : ""}Section${kept.length > 1 ? "s" : ""} ${kept.join(" and ")}`;
           if (book) return book.replace(/[\u2019']s?$/, "");
           const the = /\bthe\s+$/i.test(whole.slice(0, offset)) ? "" : "the ";
-          const start = /(^|[.!?]\s+|\n\s*)$/.test(whole.slice(0, offset));
+          const start = /(^|[.!?]\s+|\n\s*)\*{0,2}$/.test(whole.slice(0, offset));
           return (start && the ? "The " : the) + (all.length > 1 ? "textbook sections" : "textbook");
         });
     };

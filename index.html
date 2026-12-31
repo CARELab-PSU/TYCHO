@@ -2280,8 +2280,7 @@ async function answerWithCalculator(history, onRetry) {
     const request = TychoTutor.calculatorRequest(reply);
     if (!request) return { reply, calculations };
     if (round === MAX_CALCULATOR_ROUNDS) {
-      const text = TychoTutor.withoutCalculatorLines(reply);
-      if (text) return { reply: text, calculations };
+      // Whatever else this reply says was written before the calculation it asks for.
       throw new TychoTutor.ReplyError('TYCHO could not finish checking that answer. Please try again.', 0);
     }
     const results = TychoTutor.calculate(request);
@@ -2310,7 +2309,8 @@ function keepUnsentMessage(text, studentRow, error) {
     if (isThinking) return;
     const draft = inBox.value;
     inBox.value = text;
-    sendMessage().then(() => { if (draft.trim() && draft !== text && !inBox.value) inBox.value = draft; });
+    sendMessage();   // takes the text out of the box before it first waits
+    if (draft.trim() && draft !== text) inBox.value = draft;
   };
   box.appendChild(button);
   document.getElementById('chat-area').scrollTop = document.getElementById('chat-area').scrollHeight;
@@ -2367,11 +2367,17 @@ async function sendMessage() {
   const studentRow = addMessage('student', text).closest('.msg-row');
   addThinking();
 
+  const conversation = conversationHistory;   // replaced when a chat is reset or imported
   // The textbook index is large. A quick first message waits for it instead of being refused.
   if (typeof TychoRAG !== 'undefined' && !TychoRAG.isReady() && retrievalLoading) {
     await Promise.race([retrievalLoading, new Promise(resolve => setTimeout(resolve, 15000))]);
+    if (conversationHistory !== conversation) {
+      removeThinking();
+      isThinking = false;
+      document.getElementById('send-btn').disabled = false;
+      return;
+    }
   }
-  const conversation = conversationHistory;   // replaced when a chat is reset or imported
   const retrievalReady = typeof TychoRAG !== 'undefined' && TychoRAG.isReady();
   let rag = { context: '', sections: [], scopeTopics: [], coverageLevel: 'unclassified' };
   let scopeDecision = isTextbookIndependentMessage(text)

@@ -237,9 +237,9 @@ const TychoRAG = (() => {
     const value = String(text || "");
     const match = PROBLEM_REFERENCE.exec(value);
     if (!match) return null;
-    const preferred = /schaub|junkins|\bS&J\b/i.test(value) ? "SJ" : "K";
-    const problem = problems.get(`${preferred}:${match[1]}`) ||
-      problems.get(`${preferred === "K" ? "SJ" : "K"}:${match[1]}`);
+    const asked = /schaub|junkins|\bS&J\b/i.test(value) ? "SJ" : /\bkl[eu]+ver/i.test(value) ? "K" : "";
+    // The other book is only tried when the student did not say which one they mean.
+    const problem = (asked ? [asked] : ["K", "SJ"]).map(book => problems.get(`${book}:${match[1]}`)).find(Boolean);
     if (problem) {
       const other = /Problem (\d+\.\d+)/.exec(problem.text);
       const related = other && other[1] !== problem.number && problems.get(`${problem.id.split(":")[0]}:${other[1]}`);
