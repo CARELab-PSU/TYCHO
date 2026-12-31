@@ -237,10 +237,10 @@ const PROVIDERS = {
     }
   } : {}),
   groq: {
-    label: 'Groq — free, recommended',
+    label: 'Groq — free, short chats',
     type: 'openai',
     url: 'https://api.groq.com/openai/v1/chat/completions',
-    model: 'llama-3.3-70b-versatile',
+    model: 'openai/gpt-oss-120b',
     prefixes: ['gsk_'],
     keyUrl: 'https://console.groq.com'
   },
@@ -253,10 +253,10 @@ const PROVIDERS = {
     keyUrl: 'https://openrouter.ai/keys'
   },
   cerebras: {
-    label: 'Cerebras — free',
+    label: 'Cerebras — trial credit',
     type: 'openai',
     url: 'https://api.cerebras.ai/v1/chat/completions',
-    model: 'llama-3.3-70b',
+    model: 'gpt-oss-120b',
     prefixes: ['csk-'],
     keyUrl: 'https://cloud.cerebras.ai'
   },
@@ -264,7 +264,7 @@ const PROVIDERS = {
     label: 'Google Gemini — free tier',
     type: 'gemini',
     url: 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-    model: 'gemini-3.5-flash',
+    model: 'gemini-3.6-flash',
     prefixes: ['AIza', 'AQ.'],
     keyUrl: 'https://aistudio.google.com/apikey'
   },
@@ -280,7 +280,7 @@ const PROVIDERS = {
     label: 'DeepSeek',
     type: 'openai',
     url: 'https://api.deepseek.com/chat/completions',
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
     prefixes: [],
     keyUrl: 'https://platform.deepseek.com'
   },
@@ -296,7 +296,7 @@ const PROVIDERS = {
     label: 'OpenAI (may block browser use)',
     type: 'openai',
     url: 'https://api.openai.com/v1/chat/completions',
-    model: 'gpt-4o',
+    model: 'gpt-6-luna',
     prefixes: [],
     keyUrl: 'https://platform.openai.com/api-keys'
   },
@@ -329,6 +329,16 @@ const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 let apiKey = sessionStorage.getItem('tycho_api_key') || '';
 let provider = localStorage.getItem('tycho_provider') || 'groq';
 let customModel = localStorage.getItem('tycho_model') || '';
+// Earlier presets that providers have retired or are retiring. Browsers remember the last
+// model used, so returning students would otherwise keep requesting one of these.
+const RETIRED_PRESETS = {
+  groq: 'llama-3.3-70b-versatile',
+  cerebras: 'llama-3.3-70b',
+  deepseek: 'deepseek-chat',
+  google: 'gemini-3.5-flash',
+  openai: 'gpt-4o'
+};
+if (customModel && RETIRED_PRESETS[provider] === customModel) customModel = '';
 let conversationHistory = [];
 let isThinking = false;
 let connectionOk = false;
@@ -1361,6 +1371,29 @@ async function sendMessage() {
   if (document.getElementById('gate').classList.contains('hidden')) input.focus();
 }
 
+// Providers that share OpenAI's request format still differ in the limits they accept.
+function requestLimits(baseUrl, modelName, messages) {
+  const host = new URL(baseUrl).hostname;
+  const limits = { max_tokens: 2048, temperature: 0.7 };
+  if (host === 'api.openai.com') {
+    // Reasoning models reject max_tokens and may reject a custom temperature.
+    delete limits.max_tokens;
+    delete limits.temperature;
+    limits.max_completion_tokens = 4096;   // includes hidden reasoning
+    if (/^(gpt-([5-9]|\d\d)|o\d)/.test(modelName) && !/chat/.test(modelName)) limits.reasoning_effort = 'low';
+  } else if (host === 'api.deepseek.com') {
+    limits.thinking = { type: 'disabled' };   // on by default, and would use up the answer's budget
+  } else if (/gpt-oss/.test(modelName)) {
+    limits.reasoning_effort = 'low';
+  }
+  if (host === 'api.groq.com') {
+    // Groq's free plan allows 8,000 tokens a minute and counts the prompt plus this limit.
+    const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 3.9);
+    limits.max_tokens = Math.max(700, Math.min(2048, 7900 - promptTokens));
+  }
+  return limits;
+}
+
 async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
   const messages = [
     { role: 'system', content: sysPrompt || (SYSTEM_PROMPT + currentContinuityContext + currentRagContext) },
@@ -1377,8 +1410,7 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
     body: JSON.stringify(relay ? { messages } : {
       model: modelName,
       messages,
-      max_tokens: 2048,
-      temperature: 0.7
+      ...requestLimits(baseUrl, modelName, messages)
     })
   });
   if (!res.ok) {
@@ -1391,7 +1423,9 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
     throw new Error(err.error?.message || `HTTP ${res.status}`);
   }
   const data = await res.json();
-  return data.choices[0].message.content;
+  const answer = data.choices[0].message.content;
+  if (!answer) throw new Error('The model returned an empty response. Try again or switch models.');
+  return answer;
 }
 
 async function callAnthropic(history, sysPrompt) {
@@ -2112,7 +2146,7 @@ function modelQualityNote() {
     The curated flashcards and quizzes above always work, no AI needed.</div>`;
   const free = provider === 'groq' || provider === 'google' || provider === 'cerebras';
   return `<div class="study-note">⚠ This model is struggling to produce structured output. Generation works best with
-    <strong>Groq (Llama-3.3-70B)</strong> or <strong>Google Gemini Flash</strong> — both free.
+    <strong>Groq (GPT-OSS 120B)</strong> or <strong>Google Gemini Flash</strong> — both free.
     ${free ? 'Try again, or try the other free provider.' : '<a onclick="toggleApiPanel()">Switch provider</a> (free keys take ~1 minute to create).'}
     The curated flashcards and quizzes above always work, no AI needed.</div>`;
 }
