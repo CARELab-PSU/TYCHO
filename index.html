@@ -39,7 +39,7 @@ MathJax = {
            onkeydown="if(event.key==='Enter')checkGate()">
     <button class="gate-btn" onclick="checkGate()">Sign in</button>
     <div class="gate-err" id="gate-err"></div>
-    <div class="gate-hint">Your instructor gives you the ID and password. TYCHO saves a log of each study session, without your name or ID.</div>
+    <div class="gate-hint">Your instructor gives you the ID and password. TYCHO saves your chats for your instructor, without your name or ID.</div>
   </div>
 </div>
 
@@ -53,8 +53,8 @@ MathJax = {
       and your quiz and flashcard activity.
     </div>
     <ul class="consent-list">
-      <li>Your instructor uses the logs to improve TYCHO and to see where students get stuck.</li>
-      <li><b>Your name and access ID are not added to the log.</b> Your ID is only used to check that you may sign in and to limit daily use.</li>
+      <li>Chats are saved as you go, in a private database that your instructor runs on Cloudflare. Your instructor reads them to improve TYCHO and to see where students get stuck.</li>
+      <li><b>Your name and access ID are not added to the log.</b> Each session gets a random code instead. Your ID is only used to check that you may sign in and to limit daily use.</li>
       <li>The log includes whatever you type, so leave out names, ID numbers and anything private.</li>
       <li>Your messages are answered by Penn State’s AI service.</li>
     </ul>
@@ -303,10 +303,9 @@ const PROVIDERS = {
 };
 
 // ══════════════════ SESSION LOGS ══════════════════
-// Logs go through the relay, which holds the storage address (LOG_URL in relay/README.md).
-// Never put that address in this file: anyone could read it and send made-up logs.
+// Logs go to the relay, which keeps them in the instructor's own database (relay/README.md).
 const SUBMISSION_ENDPOINT = RELAY_ON ? RELAY_URL + '/log' : '';
-const NOTICE_VERSION = '2026.12-notice-2';
+const NOTICE_VERSION = '2026.12-notice-3';
 let collectionConsent = false;      // true once the student acknowledges the notice this session
 let consentElapsedMs = null;
 
@@ -344,6 +343,13 @@ let retrievalLoading = null;
 const MAX_CALCULATOR_ROUNDS = 2;
 const experienceEvents = [];
 const logSessionId = makeSessionId();
+// How far the log has been sent (see sendLog). Up here because events are logged from the start.
+let logEventsPacked = 0;
+let logParts = [];                // packed and not yet saved
+let nextLogPart = 0;
+let logTimer = null;
+let logSending = false;
+let logWait = 2000;
 const logSessionStarted = performance.now();
 let logSequence = 0;
 
@@ -468,6 +474,7 @@ function logEvent(type, details = {}) {
     type,
     details: sanitizeLogValue(details)
   });
+  scheduleLog();
 }
 
 function onModeChange() {
@@ -796,7 +803,7 @@ async function relayLogin(id, password) {
     relayCourses = data.courses || [];
     sessionStorage.setItem('tycho_sign_in', JSON.stringify({ url: RELAY_URL, token: relayToken, expires: data.expires, courses: relayCourses }));
     document.getElementById('gate-id').value = '';
-    flushPendingSubmission();
+    sendEarlierLogs();
     err.textContent = '';
     document.getElementById('gate').classList.add('hidden');
     if (!collectionConsent) showConsent();
@@ -823,7 +830,7 @@ window.onload = () => {
     openCourse();
   }
   // Retry an unsent log from a previous session (safe: receiver de-dupes by session id).
-  flushPendingSubmission();
+  sendEarlierLogs();
   // Populate provider dropdown from registry
   const sel = document.getElementById('provider-select');
   for (const [id, cfg] of Object.entries(PROVIDERS)) {
@@ -1914,56 +1921,88 @@ function exportSessionLog() {
 }
 
 // ══════════════════ SENDING THE LOG (only after the notice is acknowledged) ══════════════════
-const PENDING_KEY = 'tycho_pending_submission';
+// Events leave in numbered parts, a moment after they happen, so closing the tab loses little.
+// The relay keeps a part once however often it arrives, so sending again is always safe.
+// Parts wait in localStorage until they are saved, and go out at the next sign-in if need be.
+const LOG_KEY = 'tycho_log_';
+const LOG_PART_CHARS = 40000;     // browsers refuse a closing page's requests over 64 KB in total
 
-function submissionPayload() {
-  const log = buildSessionLog('session log without name or access ID, disclosed to students by notice and used by the instructor to improve the tool');
-  log.collection = {
-    basis: 'notice',
-    scope: 'single session',
-    notice_version: NOTICE_VERSION,
-    acknowledged_at_elapsed_ms: consentElapsedMs
-  };
-  return JSON.stringify(log);
+function scheduleLog() {
+  if (logTimer || !collectionConsent || !SUBMISSION_ENDPOINT) return;
+  logTimer = setTimeout(() => { logTimer = null; sendLog(); }, logWait);
 }
 
-// text/plain avoids a CORS preflight, which a closing page has no time for. Browsers refuse
-// keepalive bodies over 64 KB, so a longer log is sent normally and may be cut off by closing.
-function sendLog(payload) {
-  const body = JSON.stringify({ token: relayToken, log: JSON.parse(payload) });
-  return fetch(SUBMISSION_ENDPOINT, {
+function packLog() {
+  while (logEventsPacked < experienceEvents.length) {
+    const events = [];
+    let size = 0;
+    while (logEventsPacked < experienceEvents.length) {
+      const length = JSON.stringify(experienceEvents[logEventsPacked]).length;
+      if (events.length && size + length > LOG_PART_CHARS) break;
+      events.push(experienceEvents[logEventsPacked++]);
+      size += length;
+    }
+    logParts.push({ session: logSessionId, course: courseId, part: nextLogPart++, events });
+  }
+  storeLog(logSessionId, logParts);
+}
+
+function storeLog(session, parts) {
+  try {
+    if (parts.length) localStorage.setItem(LOG_KEY + session, JSON.stringify(parts));
+    else localStorage.removeItem(LOG_KEY + session);
+  } catch (e) {}   // storage full or blocked: the parts still go out from memory
+}
+
+// text/plain avoids a CORS preflight, which a closing page has no time for.
+// Resolves to true once the part is saved, or can never be accepted.
+async function sendLogPart(part, closing) {
+  const res = await fetch(SUBMISSION_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body,
-    keepalive: new Blob([body]).size < 60000
+    body: JSON.stringify({ token: relayToken, ...part }),
+    keepalive: closing
   });
+  return res.ok || [400, 403, 413].includes(res.status);
 }
 
-// Fired as the page is closing or going to the background. A copy is stashed locally,
-// so a log that did not arrive is sent again at the next sign-in on this browser.
-function submitLog() {
-  if (!collectionConsent || !SUBMISSION_ENDPOINT) return;
-  let payload;
-  try { payload = submissionPayload(); } catch (e) { return; }
-  try { localStorage.setItem(PENDING_KEY, payload); } catch (e) {}
-  if (relayToken) sendLog(payload).catch(() => {});
-}
-
-// Sends a log left by a PREVIOUS session. The receiver de-duplicates by session id,
-// so a double send is harmless.
-function flushPendingSubmission() {
-  if (!SUBMISSION_ENDPOINT || !relayToken) return;
-  let pending;
+async function sendLog() {
+  if (!collectionConsent || !SUBMISSION_ENDPOINT || !relayToken || !courseOpened || logSending) return;
+  logSending = true;
+  packLog();
   try {
-    pending = localStorage.getItem(PENDING_KEY);
-    if (!pending || JSON.parse(pending)?.session?.id === logSessionId) return;
-  } catch (e) { return; }
-  sendLog(pending).then(res => {
-    // Keep it unless it was saved, or can never be accepted. A newer log may have replaced it.
-    if ((res.ok || res.status === 400 || res.status === 413) && localStorage.getItem(PENDING_KEY) === pending) {
-      localStorage.removeItem(PENDING_KEY);
+    while (logParts.length) {
+      if (!await sendLogPart(logParts[0])) throw new Error('not saved');
+      logParts.shift();
+      storeLog(logSessionId, logParts);
     }
-  }).catch(() => {});
+    logWait = 2000;
+  } catch (e) {
+    logWait = Math.min(logWait * 2, 120000);   // try again later, less and less often
+  }
+  logSending = false;
+  if (logParts.length || logEventsPacked < experienceEvents.length) scheduleLog();
+}
+
+// The page is closing or going to the background, so nothing can wait its turn.
+function sendLogNow() {
+  if (!collectionConsent || !SUBMISSION_ENDPOINT || !relayToken || !courseOpened) return;
+  packLog();
+  for (const part of logParts) sendLogPart(part, true).catch(() => {});
+}
+
+// Sends what an earlier session on this browser could not.
+async function sendEarlierLogs() {
+  localStorage.removeItem('tycho_pending_submission');   // left by an earlier version
+  if (!SUBMISSION_ENDPOINT || !relayToken) return;
+  const keys = Object.keys(localStorage).filter(key => key.startsWith(LOG_KEY) && key !== LOG_KEY + logSessionId);
+  for (const key of keys) {
+    try {
+      const parts = JSON.parse(localStorage.getItem(key));
+      while (parts.length && await sendLogPart(parts[0])) parts.shift();
+      storeLog(key.slice(LOG_KEY.length), parts);
+    } catch (e) {}   // tried again at the next sign-in
+  }
 }
 
 // Data-collection notice handlers
@@ -1975,15 +2014,15 @@ function showConsent() {
 function resolveConsent() {
   collectionConsent = true;           // notice acknowledged → this session's log is collected
   consentElapsedMs = Math.round(performance.now() - logSessionStarted);
-  logEvent('collection_notice_ack', { version: NOTICE_VERSION });
+  logEvent('collection_notice_ack', { version: NOTICE_VERSION, app_version: APP_VERSION, schema_version: LOG_SCHEMA_VERSION, device_class: deviceClass() });
   const el = document.getElementById('consent');
   if (el) el.classList.add('hidden');
   document.getElementById('msg-input')?.focus();
 }
 
-window.addEventListener('pagehide', submitLog);
+window.addEventListener('pagehide', sendLogNow);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') submitLog();
+  if (document.visibilityState === 'hidden') sendLogNow();
 });
 
 // ══════════════════ STUDY TOOLS ══════════════════

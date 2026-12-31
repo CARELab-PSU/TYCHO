@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<!-- Logs hold text written by students, so this page may run only its own script and talk only to a Worker. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://*.workers.dev; base-uri 'none'; form-action 'none'">
+<title>TYCHO session logs</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; color: #1b2a41; }
+  h1 { font-size: 1.5rem; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input, select { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem; margin-top: .25rem; border: 1px solid #8fa3bf; border-radius: 8px; background: #fff; }
+  button { font: inherit; font-weight: 600; margin: 1.25rem .5rem 0 0; padding: .7rem 1.4rem; border: 0; border-radius: 8px; background: #1e407c; color: #fff; }
+  button:disabled { opacity: .5; }
+  #clear { background: #b3261e; }
+  #sessions button { display: block; width: 100%; margin: .4rem 0 0; padding: .6rem .8rem; text-align: left; font-weight: 400; background: #eef3fa; color: inherit; }
+  #sessions button[aria-expanded="true"] { background: #d5e3f5; }
+  .chat { border-left: 3px solid #d5e3f5; margin: .5rem 0 1.25rem; padding-left: 1rem; }
+  .chat p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0; }
+  .chat .other { color: #5b6b82; font-size: .875rem; }
+  .bad { color: #b3261e; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>TYCHO session logs</h1>
+<form id="form">
+  <p>For the instructor. Read, download and clear the sessions saved in your relay. The password is not saved.</p>
+  <label>Relay address
+    <input id="url" type="url" required placeholder="https://tycho-relay.YOUR-NAME.workers.dev" autocomplete="off"></label>
+  <label>Logs password <small>(LOG_PASSWORD in Cloudflare)</small>
+    <input id="password" type="password" required autocomplete="off"></label>
+  <button>Open logs</button>
+</form>
+<p id="status" role="status"></p>
+<div id="viewer" hidden>
+  <label>Class
+    <select id="course"></select></label>
+  <button id="download">Download this class</button>
+  <button id="clear" disabled>Clear what I downloaded</button>
+  <div id="sessions"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let base = '';
+let password = '';
+let sessions = [];
+let downloaded = null;     // { course, items: [{ session, parts }] } once a file has been handed over
+
+function say(text, bad) { $('status').textContent = text; $('status').className = bad ? 'bad' : ''; }
+async function ask(body) {
+  const res = await fetch(base + '/logs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password, ...body }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(res.status === 404 ? 'The relay does not save logs yet. Paste the newest worker.js into Cloudflare and deploy it.'
+    : data.error?.message || 'error ' + res.status);
+  return data;
+}
+async function readSession(session) {
+  const { parts } = await ask({ action: 'read', session });
+  return { parts: parts.map(row => row.part), events: parts.flatMap(row => JSON.parse(row.events)) };
+}
+const chosen = () => sessions.filter(item => item.course === $('course').value);
+
+async function load() {
+  sessions = (await ask({ action: 'list' })).sessions;
+  const before = $('course').value;
+  const courses = [...new Set(sessions.map(item => item.course))].sort();
+  $('course').replaceChildren(...courses.map(id => new Option(`${id} (${sessions.filter(item => item.course === id).length} sessions)`, id)));
+  if (courses.includes(before)) $('course').value = before;
+  $('viewer').hidden = !sessions.length;
+  show();
+  say(!sessions.length ? 'No sessions are saved.'
+    : sessions.length === 5000 ? 'Showing the newest 5,000 sessions. Download and clear them to see the rest.' : '');
+}
+
+function show() {
+  downloaded = null;
+  $('clear').disabled = true;
+  $('sessions').replaceChildren(...chosen().map(item => {
+    const row = document.createElement('div');
+    const button = document.createElement('button');
+    button.textContent = `${item.day} · ${item.messages} student message${item.messages === 1 ? '' : 's'} · ${item.session.slice(0, 8)}`;
+    button.setAttribute('aria-expanded', 'false');
+    button.onclick = () => run(() => toggle(item, row, button));
+    row.append(button);
+    return row;
+  }));
+}
+
+// Student text is only ever added as text, never as HTML.
+async function toggle(item, row, button) {
+  const open = row.querySelector('.chat');
+  button.setAttribute('aria-expanded', String(!open));
+  if (open) return open.remove();
+  const chat = document.createElement('div');
+  chat.className = 'chat';
+  for (const event of (await readSession(item.session)).events) {
+    const line = document.createElement('p');
+    const who = { chat_message_sent: 'Student', chat_response_received: 'TYCHO' }[event.type];
+    if (who) {
+      const name = document.createElement('strong');
+      name.textContent = who + ': ';
+      line.append(name, String(event.details?.text ?? ''));
+    } else {
+      line.className = 'other';
+      line.textContent = String(event.type).replaceAll('_', ' ');
+    }
+    chat.append(line);
+  }
+  row.append(chat);
+}
+
+async function download() {
+  const course = $('course').value;
+  const items = chosen();
+  const file = [];
+  const got = [];
+  for (const [i, item] of items.entries()) {
+    say(`Reading ${i + 1} of ${items.length}…`);
+    const { parts, events } = await readSession(item.session);
+    file.push({ session: item.session, course: item.course, day: item.day, events });
+    got.push({ session: item.session, parts });
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'TYCHO', course, exported: today, sessions: file }, null, 2)], { type: 'application/json' }));
+  link.download = `tycho-logs-${course}-${today}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  downloaded = { course, items: got };
+  $('clear').disabled = false;
+  say(`Downloaded ${got.length} sessions. Open the file to check it before you clear anything.`);
+}
+
+async function clearDownloaded() {
+  const { course, items } = downloaded;
+  if (!confirm(`Delete these ${items.length} ${course} sessions from Cloudflare for good? Your downloaded file will be the only copy.`)) return;
+  for (let i = 0; i < items.length; i += 20) {
+    say(`Clearing ${i + 1} of ${items.length}…`);
+    await ask({ action: 'clear', sessions: items.slice(i, i + 20) });
+  }
+  await load();
+  say(`Cleared ${items.length} sessions.`);
+}
+
+// One thing at a time, with any problem shown.
+let busy = false;
+async function run(task) {
+  if (busy) return;
+  busy = true;
+  try { await task(); }
+  catch (e) { say(e instanceof TypeError ? 'The relay could not be reached. Check the address and your connection.' : e.message, true); }
+  finally { busy = false; }
+}
+$('form').addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    let url;
+    try { url = new URL($('url').value.trim()); } catch (e) { /* reported below */ }
+    // The password only ever goes to a Cloudflare Worker over an encrypted connection.
+    if (!url || url.protocol !== 'https:' || !url.hostname.endsWith('.workers.dev')) throw new Error('The address should start with https:// and end with .workers.dev.');
+    base = url.origin;
+    password = $('password').value;
+    say('Opening…');
+    await load();
+    $('password').value = '';
+    $('form').hidden = true;
+  });
+});
+$('course').onchange = show;
+$('download').onclick = () => run(download);
+$('clear').onclick = () => run(clearDownloaded);
+</script>
+</body>
+</html>

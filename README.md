@@ -70,7 +70,7 @@ TYCHO keeps recent conversation turns in active context and creates compact cont
 
 - Students sign in with an access ID and the class password. A sign-in lasts for one browser tab, at most 12 hours.
 - Messages and textbook excerpts travel through the course's Cloudflare relay to Penn State's AI service. The relay does not save them.
-- After a student acknowledges the data-collection notice, TYCHO sends the instructor a log of the session when the page is hidden or closed, without the student's name or access ID. It holds the conversation, the learning modes and tools used, and quiz and flashcard activity, and is used to improve TYCHO. A copy stays in the browser so that a failed send can be retried on the next visit.
+- After a student acknowledges the data-collection notice, TYCHO saves the session as it happens in a private database that the instructor runs on Cloudflare, without the student's name or access ID. The log holds the conversation, the learning modes and tools used, quiz and flashcard activity, the date and a random session code. The instructor uses it to improve TYCHO. If a message cannot be saved, a copy waits in the browser and is sent later.
 - Logs and exported files leave out sign-in information, and common patterns such as email addresses and phone numbers are redacted. Anything else a student types, such as a name, can still appear, so avoid typing personal information and review an exported file before sharing it.
 
 On a shared computer, close the TYCHO tab when you finish, and do not leave downloaded transcripts or logs behind.
