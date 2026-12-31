@@ -124,7 +124,7 @@ TYCHO keeps recent conversation turns in active context and creates compact cont
 
 ## Privacy and API-Key Handling
 
-**When the course relay is turned on** (`RELAY_URL` in `index.html`; see [relay/README.md](relay/README.md)), students need only the class password. Messages and textbook excerpts then travel through the course's Cloudflare relay to Penn State's AI service. The relay does not save them. Students can still choose their own provider under **AI Settings**, and the points below apply to that choice.
+**When the course relay is turned on** (`RELAY_URL` in `index.html`; see [relay/README.md](relay/README.md)), students need only the class password. Messages and textbook excerpts then travel through the course's Cloudflare relay to Penn State's AI service. The relay does not save them. Students do not enter a key or choose a provider or model, so the parts of this guide about API keys and providers do not apply.
 
 - The API key is stored for the current browser tab/session, not permanently by TYCHO.
 - The selected provider and model may remain saved in the browser, but the API key is kept separately.

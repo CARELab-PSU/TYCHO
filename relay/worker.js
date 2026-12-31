@@ -12,6 +12,9 @@ const DEFAULTS = {
   GATEWAY_URL: 'https://apim-n1ai-use2-b53a23b6a.azure-api.net/openai/v1/chat/completions',
   KEY_HEADER: 'api-key',
   MODEL: 'gpt-6-luna',
+  // Backup, used when the main model fails. Set BACKUP_MODEL to "none" to turn it off.
+  BACKUP_URL: 'https://apim-n1ai-use2-b53a23b6a.azure-api.net/anthropic/v1/messages',
+  BACKUP_MODEL: 'claude-haiku-5-5',
   REASONING_EFFORT: 'low',          // "omit" leaves the parameter out
   MAX_OUTPUT_TOKENS: '4096',        // includes the model's hidden reasoning
   ALLOWED_ORIGINS: 'https://carelab-psu.github.io',
@@ -115,40 +118,70 @@ async function chat(request, env, cfg) {
   if (await count(env, `class:${day}`, dayEnd) > Number(cfg('CLASS_DAILY_LIMIT')))
     throw new Refusal(429, 'The class has reached today’s TYCHO limit. It resets tomorrow.');
 
-  // Only the messages come from the student. Model, address and output size are fixed here.
-  const body = {
-    model: cfg('MODEL'),
-    messages,
-    max_completion_tokens: Number(cfg('MAX_OUTPUT_TOKENS'))
-  };
-  if (cfg('REASONING_EFFORT') !== 'omit') body.reasoning_effort = cfg('REASONING_EFFORT');
-
-  let res;
-  try {
-    res = await fetch(cfg('GATEWAY_URL'), {
-      method: 'POST',
-      redirect: 'manual',   // never carry the key to another address
-      headers: { 'Content-Type': 'application/json', [cfg('KEY_HEADER')]: env.PSU_API_KEY },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(90000)
-    });
-  } catch (err) {
-    console.error('Gateway unreachable:', err && err.name);
-    throw new Refusal(504, 'The Penn State AI service did not answer. Please try again.');
+  let answer = await askMain(messages, env, cfg);
+  if (!answer.text && answer.status !== 400 && cfg('BACKUP_MODEL') !== 'none') {
+    answer = await askBackup(messages, env, cfg);
   }
-  if (!res.ok) {
-    // Only the status is logged: an error body could echo a student's message.
-    console.error('Gateway status:', res.status);
-    if (res.status === 429) throw new Refusal(429, 'The Penn State AI service is busy. Wait a minute and try again.');
-    if (res.status === 400) throw new Refusal(400, 'The Penn State AI service would not answer that message. Try rephrasing it.');
+  if (!answer.text) {
+    if (answer.status === 429) throw new Refusal(429, 'The Penn State AI service is busy. Wait a minute and try again.');
+    if (answer.status === 400) throw new Refusal(400, 'The Penn State AI service would not answer that message. Try rephrasing it.');
+    if (answer.status === 0) throw new Refusal(504, 'The Penn State AI service did not answer. Please try again.');
+    if (answer.status === 200) throw new Refusal(502, 'The model returned an empty answer. Please try again.');
     throw new Refusal(502, 'The Penn State AI service returned an error. Please tell your instructor.');
   }
-  const data = await res.json();
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string' || !content) {
-    throw new Refusal(502, 'The model returned an empty answer. Please try again.');
+  return { model: answer.model, choices: [{ message: { role: 'assistant', content: answer.text } }] };
+}
+
+// Only the messages come from the student. Model, address and output size are fixed here.
+
+async function askMain(messages, env, cfg) {
+  const body = { model: cfg('MODEL'), messages, max_completion_tokens: Number(cfg('MAX_OUTPUT_TOKENS')) };
+  if (cfg('REASONING_EFFORT') !== 'omit') body.reasoning_effort = cfg('REASONING_EFFORT');
+  return callGateway(cfg('GATEWAY_URL'), { [cfg('KEY_HEADER')]: env.PSU_API_KEY }, body,
+    data => data?.choices?.[0]?.message?.content, 30000);
+}
+
+async function askBackup(messages, env, cfg) {
+  // Claude's format keeps the instructions apart and starts with a student message.
+  const talk = messages.filter(m => m.role !== 'system' && m.content.trim());
+  while (talk.length && talk[0].role !== 'user') talk.shift();
+  if (!talk.length) return { status: 400 };
+  const body = {
+    model: cfg('BACKUP_MODEL'),
+    system: messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n') || undefined,
+    messages: talk,
+    max_tokens: Number(cfg('MAX_OUTPUT_TOKENS'))
+  };
+  const keyHeaders = {
+    'x-api-key': env.PSU_API_KEY,
+    'Authorization': `Bearer ${env.PSU_API_KEY}`,
+    'anthropic-version': '2023-06-01'
+  };
+  return callGateway(cfg('BACKUP_URL'), keyHeaders, body,
+    data => data?.content?.filter(part => part.type === 'text').map(part => part.text).join(''), 45000);
+}
+
+async function callGateway(url, keyHeaders, body, readText, timeoutMs) {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      redirect: 'manual',   // never carry the key to another address
+      headers: { 'Content-Type': 'application/json', ...keyHeaders },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    // Only the status is logged: an error body could echo a student's message.
+    if (!res.ok) {
+      console.error(`Gateway status for ${body.model}:`, res.status);
+      return { status: res.status };
+    }
+    const text = readText(await res.json());
+    if (!text) console.error(`Empty answer from ${body.model}`);
+    return { status: res.status, text, model: body.model };
+  } catch (err) {
+    console.error(`Gateway unreachable for ${body.model}:`, err && err.name);
+    return { status: 0 };
   }
-  return { choices: [{ message: { role: 'assistant', content } }] };
 }
 
 // ── Helpers ──
