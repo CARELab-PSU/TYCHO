@@ -82,17 +82,19 @@ async function login(request, env, cfg) {
   const failKey = `fail:${network}:${Math.floor(now / windowMs)}`;
   const failLimit = Number(cfg('FAILED_LOGIN_LIMIT'));
 
-  if (await readCount(env, failKey) >= failLimit) {
+  // Every attempt is counted before the password is checked, so simultaneous guesses
+  // cannot slip past the limit. A correct password gives its count back below.
+  if (await count(env, failKey, now + windowMs) > failLimit) {
     throw new Refusal(429, 'Too many wrong passwords from this network. Try again in 15 minutes.');
   }
   // Compare fixed-length digests so timing reveals nothing about the password.
   const given = await hmac(env, 'pw:' + (typeof password === 'string' ? password.trim() : ''));
   const wanted = await hmac(env, 'pw:' + env.CLASS_PASSWORD.trim());
   if (!sameText(given, wanted)) {
-    await count(env, failKey, now + windowMs);
     throw new Refusal(401, 'Incorrect password. Check the course Canvas page.');
   }
 
+  await env.DB.prepare('UPDATE usage SET n = n - 1 WHERE id = ?').bind(failKey).run();
   await env.DB.prepare('DELETE FROM usage WHERE expires < ?').bind(now).run();
   const expires = now + Number(cfg('TOKEN_DAYS')) * 86400000;
   const payload = `${crypto.randomUUID()}.${expires}`;
@@ -152,10 +154,25 @@ async function chat(request, env, cfg) {
 // ── Helpers ──
 
 async function readJson(request) {
-  const raw = await request.arrayBuffer();
-  if (raw.byteLength > MAX_BODY_BYTES) throw new Refusal(413, 'That message is too long.');
+  // Read in pieces and stop at the limit, so an oversized upload is never held in memory.
+  const decoder = new TextDecoder();
+  let raw = '', size = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Refusal(413, 'That message is too long.');
+      }
+      raw += decoder.decode(value, { stream: true });
+    }
+    raw += decoder.decode();
+  }
   try {
-    const data = JSON.parse(new TextDecoder().decode(raw));
+    const data = JSON.parse(raw);
     if (data && typeof data === 'object') return data;
   } catch (e) { /* fall through */ }
   throw new Refusal(400, 'The request was not understood.');
@@ -199,12 +216,6 @@ async function ensureTable(env) {
   if (tableReady) return;
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS usage (id TEXT PRIMARY KEY, n INTEGER NOT NULL, expires INTEGER NOT NULL)').run();
   tableReady = true;
-}
-
-async function readCount(env, id) {
-  await ensureTable(env);
-  const row = await env.DB.prepare('SELECT n FROM usage WHERE id = ?').bind(id).first();
-  return row ? row.n : 0;
 }
 
 // Adds one and returns the new total in a single step, so simultaneous requests cannot slip past a limit.

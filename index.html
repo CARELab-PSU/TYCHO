@@ -2358,7 +2358,7 @@ async function sendMessage() {
 
   isThinking = false;
   document.getElementById('send-btn').disabled = false;
-  input.focus();
+  if (document.getElementById('gate').classList.contains('hidden')) input.focus();
 }
 
 async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
@@ -2366,7 +2366,8 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
     { role: 'system', content: sysPrompt || (SYSTEM_PROMPT + currentContinuityContext + currentRagContext) },
     ...history
   ];
-  const relay = usingRelay();
+  // Decided by the destination, not the current menu choice, which can change mid-request.
+  const relay = RELAY_ON && baseUrl === RELAY_URL + '/chat';
   const res = await fetch(baseUrl, {
     method: 'POST',
     headers: {
