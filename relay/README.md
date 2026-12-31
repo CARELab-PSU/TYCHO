@@ -18,7 +18,7 @@ student's browser  --class password-->  relay (holds the key)  --key-->  Penn St
 
 ## What it does and does not protect
 
-It protects the key itself, fixes the model and answer length, and limits use: 1,500 requests a day for the class, 100 a day and 10 a minute per sign-in, and 100 wrong passwords per network every 15 minutes.
+It protects the key itself, fixes the model and answer length, and limits use: 1,500 requests a day for the class, 300 a day and 30 a minute per sign-in, and 100 wrong passwords per network every 15 minutes.
 
 It does not stop students from sharing the password, and someone who has it could send questions that skip TYCHO's teaching rules. The class daily limit bounds what that can cost. If the password leaks, change it: every pass stops working at once.
 
@@ -35,7 +35,8 @@ Before you start, confirm with whoever issued the key that it may power an app f
 5. In the Worker's **Settings > Variables and Secrets**, add these two, choosing the type **Secret** for both, then deploy:
    - `PSU_API_KEY`: your Penn State key
    - `CLASS_PASSWORD`: the class password, at least 12 characters. Do not reuse the old access code, because a weak fingerprint of it is public in this repository's history.
-6. Copy the Worker's address (it ends in `.workers.dev`) into `RELAY_URL` near the top of the script in `index.html`, with no slash at the end. Until you do this, TYCHO stays closed to everyone; this step reopens it with the new class password.
+6. Open the [relay check page](https://carelab-psu.github.io/TYCHO/relay/check.html), enter the Worker's address (it ends in `.workers.dev`) and the class password, and press **Check**. It shows whether sign-in works and which model answered, while TYCHO stays closed.
+7. Copy the Worker's address into `RELAY_URL` near the top of the script in `index.html`, with no slash at the end. Until you do this, TYCHO stays closed to everyone; this step reopens it with the new class password.
 
 Enter the key and password only in Cloudflare. Never put them in a file, a commit or a chat.
 
@@ -54,8 +55,8 @@ Add any of these as a plain **Text** variable to override the default in `worker
 | `MAX_OUTPUT_TOKENS` | `4096` | Longest answer, including hidden reasoning |
 | `ALLOWED_ORIGINS` | `https://carelab-psu.github.io` | Sites allowed to call the relay, comma-separated |
 | `CLASS_DAILY_LIMIT` | `1500` | Requests a day, whole class |
-| `SESSION_DAILY_LIMIT` | `100` | Requests a day, per sign-in |
-| `SESSION_MINUTE_LIMIT` | `10` | Requests a minute, per sign-in |
+| `SESSION_DAILY_LIMIT` | `300` | Requests a day, per sign-in |
+| `SESSION_MINUTE_LIMIT` | `30` | Requests a minute, per sign-in |
 | `FAILED_LOGIN_LIMIT` | `100` | Wrong passwords per network, per 15 minutes |
 | `TOKEN_DAYS` | `7` | How long a sign-in lasts |
 

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Check the TYCHO relay</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem; color: #1b2a41; }
+  h1 { font-size: 1.5rem; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem; margin-top: .25rem; border: 1px solid #8fa3bf; border-radius: 8px; }
+  button { font: inherit; font-weight: 600; margin-top: 1.25rem; padding: .7rem 1.4rem; border: 0; border-radius: 8px; background: #1e407c; color: #fff; }
+  button:disabled { opacity: .5; }
+  li { margin: .5rem 0; }
+  .bad { color: #b3261e; }
+</style>
+</head>
+<body>
+<h1>Check the TYCHO relay</h1>
+<p>For the instructor. This signs in to your relay and asks the AI one short question. It does not open TYCHO to students, and nothing you type here is saved.</p>
+<form id="form">
+  <label>Relay address
+    <input id="url" type="url" required placeholder="https://tycho-relay.YOUR-NAME.workers.dev" autocomplete="off"></label>
+  <label>Your access ID <small>(leave empty if you have not set up lists yet)</small>
+    <input id="id" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label>Class password
+    <input id="password" type="password" required autocomplete="off"></label>
+  <button>Check</button>
+</form>
+<ol id="results" aria-live="polite"></ol>
+<script>
+const results = document.getElementById('results');
+function say(text, bad) {
+  const li = document.createElement('li');
+  li.textContent = text;
+  if (bad) li.className = 'bad';
+  results.appendChild(li);
+}
+async function ask(url, body, token) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data.error?.message || 'No explanation given.') + ' (error ' + res.status + ')');
+  return data;
+}
+async function check() {
+  let base;
+  try { base = new URL(document.getElementById('url').value.trim()); } catch (e) {}
+  // The password only ever goes to a Cloudflare Worker over an encrypted connection.
+  if (!base || base.protocol !== 'https:' || !base.hostname.endsWith('.workers.dev')) {
+    return say('The address should start with https:// and end with .workers.dev.', true);
+  }
+  let signIn;
+  try {
+    signIn = await ask(base.origin + '/login', {
+      id: document.getElementById('id').value.trim(),
+      password: document.getElementById('password').value.trim()
+    });
+  } catch (e) {
+    return say(e instanceof TypeError ? 'The relay could not be reached. Check the address, and that the Worker is deployed.' : 'Sign-in failed: ' + e.message, true);
+  }
+  say('Sign-in works.' + (signIn.courses ? ' Courses: ' + signIn.courses.join(', ') + '.' : ''));
+  say('Asking the AI. This can take up to 75 seconds…');
+  const started = Date.now();
+  try {
+    const data = await ask(base.origin + '/chat', {
+      course: signIn.courses?.[0] || 'aersp450',
+      messages: [{ role: 'user', content: 'In one sentence, what is a Hohmann transfer?' }]
+    }, signIn.token);
+    const seconds = Math.round((Date.now() - started) / 1000);
+    say('Answered by ' + (data.model || 'an unnamed model') + ' in ' + seconds + ' s: ' + data.choices[0].message.content);
+    if (/luna/i.test(data.model || '')) say('Luna, the main model, is working. You are done.');
+    else say('The backup answered, so Luna failed. The Worker’s Logs page in Cloudflare shows a line starting “Gateway status”; send that line to Claude.', true);
+  } catch (e) {
+    say('The AI did not answer: ' + e.message + ' The Worker’s Logs page in Cloudflare shows a line starting “Gateway status”; send that line to Claude.', true);
+  }
+}
+document.getElementById('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  results.textContent = '';
+  const button = document.querySelector('button');
+  button.disabled = true;
+  try { await check(); } finally { button.disabled = false; }
+});
+</script>
+</body>
+</html>
