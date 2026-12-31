@@ -11,7 +11,7 @@
 const DEFAULTS = {
   GATEWAY_URL: 'https://apim-n1ai-use2-b53a23b6a.azure-api.net/openai/v1/chat/completions',
   KEY_HEADER: 'api-key',
-  MODEL: 'gpt-5.6-luna',
+  MODEL: 'gpt-6-luna',
   REASONING_EFFORT: 'low',          // "omit" leaves the parameter out
   MAX_OUTPUT_TOKENS: '4096',        // includes the model's hidden reasoning
   ALLOWED_ORIGINS: 'https://carelab-psu.github.io',

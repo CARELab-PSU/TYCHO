@@ -47,7 +47,7 @@ Add any of these as a plain **Text** variable to override the default in `worker
 |---|---|---|
 | `GATEWAY_URL` | `…azure-api.net/openai/v1/chat/completions` | Full request address |
 | `KEY_HEADER` | `api-key` | Header that carries the key |
-| `MODEL` | `gpt-5.6-luna` | Model or deployment name |
+| `MODEL` | `gpt-6-luna` | Model or deployment name |
 | `REASONING_EFFORT` | `low` | `omit` for models that do not reason |
 | `MAX_OUTPUT_TOKENS` | `4096` | Longest answer, including hidden reasoning |
 | `ALLOWED_ORIGINS` | `https://carelab-psu.github.io` | Sites allowed to call the relay, comma-separated |
