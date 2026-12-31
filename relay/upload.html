@@ -18,7 +18,7 @@
 </head>
 <body>
 <h1>Upload TYCHO course files</h1>
-<p>For the instructor. This puts the private books, topics and study questions of one or more courses into your relay, where only signed-in people on each course can open them. They never go on the public site. Uploading again replaces the earlier files, so choose a time when nobody is using TYCHO.</p>
+<p>For the instructor. This puts the private books, figures, topics and study questions of one or more courses into your relay, where only signed-in people on each course can open them. They never go on the public site. Uploading again replaces the earlier files, so choose a time when nobody is using TYCHO.</p>
 <form id="form">
   <label>Course file <small>(its name ends in -private.json)</small>
     <input id="file" type="file" accept=".json,application/json" required></label>
@@ -31,7 +31,7 @@
 <ol id="results" aria-live="polite"></ol>
 <script>
 const PIECE = 500000;      // characters; the relay refuses more than 600,000
-const NAMES = ['textbook_chunks.json', 'course_scope.json', 'question_bank.json'];
+const NAMES = ['textbook_chunks.json', 'course_scope.json', 'question_bank.json', 'figures.json'];
 const $ = id => document.getElementById(id);
 function say(text, bad) {
   const li = document.createElement('li');
@@ -48,7 +48,15 @@ async function pack(value) {
   return btoa(text);
 }
 async function send(base, body) {
-  const res = await fetch(base + '/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const post = () => fetch(base + '/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  // With hundreds of figures to send, one short fault should not stop the upload. Sending a piece twice is harmless.
+  let res;
+  for (let attempt = 1; ; attempt++) {
+    try { res = await post(); } catch (e) { if (attempt === 3) throw e; }
+    if (res && (res.status < 500 || res.status === 503 || attempt === 3)) break;
+    res = null;
+    await new Promise(resolve => setTimeout(resolve, 1500 * attempt));
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(res.status === 404 ? 'The relay does not know how to take uploads yet. Paste the newest worker.js into Cloudflare and deploy it.'
     : data.error?.message || 'error ' + res.status);
@@ -65,19 +73,23 @@ async function upload() {
   try { bundle = JSON.parse(await $('file').files[0].text()); } catch (e) { /* reported below */ }
   // One file can hold several courses: { tycho_courses: { "<course id>": { "<file name>": ... } } }
   const courses = Object.entries(bundle?.tycho_courses || {});
-  const isCourse = ([id, files]) => /^[a-z0-9]{1,20}$/.test(id) && files && Object.keys(files).length && Object.keys(files).every(name => NAMES.includes(name));
+  const isCourse = ([id, files]) => /^[a-z0-9]{1,20}$/.test(id) && files && Object.keys(files).length && Object.keys(files).every(name => NAMES.includes(name)) &&
+    (!files['figures.json'] || (Array.isArray(files['figures.json']) && files['figures.json'].length > 0));
   if (!courses.length || !courses.every(isCourse)) return say('This is not a TYCHO course file.', true);
   for (const [course, files] of courses) {
     const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     for (const name of Object.keys(files)) {
       const line = say(`${course} ${name}: preparing…`);
-      const text = await pack(files[name]);
-      const pieces = Math.ceil(text.length / PIECE);
+      // Figures are compressed pictures already and are opened one at a time, so each is a piece of its own.
+      const text = name === 'figures.json' ? '' : await pack(files[name]);
+      const parts = name === 'figures.json' ? files[name]
+        : Array.from({ length: Math.ceil(text.length / PIECE) }, (_, i) => text.slice(i * PIECE, (i + 1) * PIECE));
+      const pieces = parts.length;
       let done = false;
       for (let piece = 0; piece < pieces; piece++) {
         line.textContent = `${course} ${name}: sending ${piece + 1} of ${pieces}…`;
         done = (await send(base.origin, { password: $('password').value, course, name, version, piece, pieces,
-          data: text.slice(piece * PIECE, (piece + 1) * PIECE) })).complete;
+          data: parts[piece] })).complete;
       }
       if (!done) throw new Error(`${course} ${name} did not arrive completely. Please try again.`);
       line.textContent = `${course} ${name}: uploaded`;

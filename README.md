@@ -48,6 +48,8 @@ For content questions, TYCHO is intended to remain within the course's books. If
 
 Section numbers in a reply are checked against the sections retrieved for that reply, and any other section number is removed. When a student names a textbook problem ("Problem 7.3"), TYCHO looks up its printed statement. A few statements are missing from the textbook file, and TYCHO then asks the student to paste the problem.
 
+When a reply names a figure from Professor Eapen's book, TYCHO shows the picture below the reply; press it to enlarge it. Students can also ask for one, such as "show me Figure 1.6". TYCHO itself knows only the captions. Figures of the published textbooks are not shown.
+
 Short answers and follow-ups in a conversation are never turned away. Only an opening message that matches nothing in the textbooks gets a local "off-topic" reply.
 
 When a student states a numerical result, the page first sends a separate AI request that sets up the calculation, works it out itself, and compares the numbers in code. TYCHO is told the outcome before it writes. A checked reply uses at least two AI requests instead of one, which counts toward the relay's limits.
@@ -144,6 +146,6 @@ TYCHO can teach several courses. Each person sees only the courses whose access 
 | `spcv` | Signals and Vision for Aerospace | Private upload with Professor Eapen's book |
 | `mca` | Modern Computational Astrodynamics | Private, not added yet |
 
-`tycho-courses.js` holds each course's name, sources, search words and teaching examples. It is public, so it must never contain notes, book text or solutions. Each course's material is three files, `textbook_chunks.json`, `course_scope.json` and `question_bank.json`, stored in the relay under the course id (see [relay/README.md](relay/README.md)). When AERSP 450's files include Professor Eapen's book, TYCHO prefers its notation, and says so in its instructions. Until a new course's files are there, TYCHO tells students that the course is not ready and does not answer from general knowledge.
+`tycho-courses.js` holds each course's name, sources, search words and teaching examples. It is public, so it must never contain notes, book text or solutions. Each course's material is `textbook_chunks.json`, `course_scope.json`, `question_bank.json` and, if its book has pictures, `figures.json`, stored in the relay under the course id (see [relay/README.md](relay/README.md)). When AERSP 450's files include Professor Eapen's book, TYCHO prefers its notation, and says so in its instructions. Until a new course's files are there, TYCHO tells students that the course is not ready and does not answer from general knowledge.
 
 The AI service, its key, the class password and the access lists are set up once by the instructor in the relay. [relay/README.md](relay/README.md) has the steps.
