@@ -389,7 +389,6 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
 .msg-meta { padding: 3px 6px 0; font-size: 13px; color: var(--ink-2); text-shadow: 0 1px 5px rgba(4, 13, 36, .8); }
 
 .mode-badge { margin-bottom: 6px; font-size: 13px; font-weight: 500; color: var(--accent); }
-.mode-badge.socratic { color: var(--warm); }
 .mode-badge.guided { color: var(--accent); }
 .mode-badge.conceptual { color: var(--good); }
 

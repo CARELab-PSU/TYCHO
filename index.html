@@ -174,7 +174,6 @@ MathJax = {
       <div class="mode-pill">
         <label class="mode-label" for="mode-select">Mode</label>
         <select id="mode-select" onchange="onModeChange()">
-          <option value="socratic">Full Socratic</option>
           <option value="guided" selected>Guided Hints</option>
           <option value="conceptual">Conceptual Only</option>
         </select>
@@ -312,7 +311,7 @@ let collectionConsent = false;      // true once the student acknowledges the no
 let consentElapsedMs = null;
 
 // ── State ──
-const APP_VERSION = '2026.12.31-books-1';
+const APP_VERSION = '2026.12.31-books-2';
 const LOG_SCHEMA_VERSION = '1.2';
 const CONTEXT_WINDOW_MESSAGES = 16;
 const SUMMARY_BATCH_MESSAGES = 4;
@@ -959,8 +958,14 @@ function getMode() {
   return document.getElementById('mode-select').value;
 }
 
+// Sessions saved while TYCHO still had a third, questions-only mode open in Guided Hints.
+function currentMode(mode) {
+  if (mode === 'socratic') return 'guided';
+  return ['guided', 'conceptual'].includes(mode) ? mode : undefined;
+}
+
 function getModeLabel(mode) {
-  const labels = { socratic: 'Full Socratic', guided: 'Guided Hints', conceptual: 'Conceptual Only' };
+  const labels = { guided: 'Guided Hints', conceptual: 'Conceptual Only' };
   return labels[mode] || mode;
 }
 
@@ -1638,7 +1643,7 @@ function normalizeImportedMessages(source) {
     const role = rawRole === 'assistant' || rawRole === 'tycho' ? 'assistant'
       : rawRole === 'user' || rawRole === 'student' ? 'user' : null;
     if (!role || typeof message.text !== 'string' && typeof message.content !== 'string') return null;
-    const mode = ['guided', 'socratic', 'conceptual'].includes(message.mode) ? message.mode : undefined;
+    const mode = currentMode(message.mode);
     return {
       role,
       content: sanitizeLogText(message.text ?? message.content).slice(0, 20000),
@@ -1747,15 +1752,14 @@ function applyImportedSession(imported) {
   }
   lastTextbookQuery = [...conversationHistory].reverse().find(message => message.role === 'user')?.content || '';
 
-  if (['guided', 'socratic', 'conceptual'].includes(imported.mode)) {
-    document.getElementById('mode-select').value = imported.mode;
-  }
+  const importedMode = currentMode(imported.mode);
+  if (importedMode) document.getElementById('mode-select').value = importedMode;
 
   const restoredCards = restoreSavedReviewCards(imported.savedCards || []);
   const chatArea = document.getElementById('chat-area');
   chatArea.innerHTML = '';
   for (const message of conversationHistory) {
-    addMessage(message.role === 'assistant' ? 'tycho' : 'student', message.content, message.mode || imported.mode);
+    addMessage(message.role === 'assistant' ? 'tycho' : 'student', message.content, message.mode || importedMode);
   }
   showResumeNotice(conversationHistory.length, restoredCards, imported.format);
   switchTab('chat');

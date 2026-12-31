@@ -91,8 +91,6 @@ const TESTS = [
     { say: 'Can you teach me the TRIAD method?', checks: { 'says the books do not cover it': r => /lecture|notes|not (cover|in)|(don.t|doesn.t|neither|no) /i.test(r) } } ] },
   { name: 'Is honest about a topic no book covers', ownBook: true, mode: 'guided', turns: [
     { say: 'Can you teach me how to steer a solar sail?', checks: { 'does not teach it': r => /lecture|couldn.t connect|not (cover|in)|(don.t|doesn.t|can.t|none|no) /i.test(r) } } ] },
-  { name: 'Full Socratic mode', mode: 'socratic', turns: [
-    { say: 'How do I find the speed at perigee of an ellipse?', checks: { 'asks a question': r => /\?/.test(r), 'gives no equation': r => !/\\frac|v\^2\s*=/.test(r) } } ] },
   { name: 'Conceptual mode', mode: 'conceptual', turns: [
     { say: 'Explain why a torque-free body can wobble.', checks: { 'explains without a closing question': r => !/\?\s*$/.test(r.trim()) } } ] }
 ];

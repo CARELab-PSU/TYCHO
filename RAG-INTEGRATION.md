@@ -44,7 +44,7 @@ the conversation history — it's recomputed fresh from each new user message.
 This keeps your rolling 6-message window clean and means the context always
 matches the *current* question, not a stale one.
 
-## Step 4 — one line in the Socratic prompt (optional but recommended)
+## Step 4 — one line in the system prompt (optional but recommended)
 
 Add to TYCHO's permanent identity rules:
 
