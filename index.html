@@ -397,6 +397,13 @@ function showGate(message) {
   document.getElementById('gate-id').focus();
 }
 
+// The relay no longer accepts this sign-in: the password changed, or it expired.
+function endSignIn() {
+  relayToken = '';
+  sessionStorage.removeItem('tycho_sign_in');
+  showGate('Please sign in again.');
+}
+
 function makeSessionId() {
   if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
   return 'session-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
@@ -613,6 +620,7 @@ function detectProviderFromKey(key) {
 // switching reloads the page, so a chat, its log and its search index never mix two courses.
 let courseOpened = false;
 let courseFilesMissing = false;   // the course is set up, but its material has not been uploaded
+let materialNeedsSignIn = false;  // the relay refused the course files because the sign-in ended
 const course = () => TychoCourses.get(courseId);
 const systemPrompt = () => TychoCourses.systemPrompt(course(), TychoRAG.getScope());
 const allowedCourses = () => RELAY_ON ? relayCourses : null;
@@ -622,7 +630,10 @@ const allowedCourses = () => RELAY_ON ? relayCourses : null;
 async function loadCourseFile(name) {
   if (RELAY_ON) {
     try { return await relayCourseFile(courseId, name); }
-    catch (error) { if (error.status !== 404 || !course().publicFiles) throw error; }
+    catch (error) {
+      if (error.status === 401) endSignIn();
+      if (error.status !== 404 || !course().publicFiles) throw error;
+    }
   }
   if (!course().publicFiles) throw Object.assign(new Error('This course has no material yet.'), { status: 404 });
   const res = await fetch(name);
@@ -632,8 +643,13 @@ async function loadCourseFile(name) {
 
 // Runs once the student is signed in, because the course and its files depend on who they are.
 function openCourse() {
-  if (courseOpened && TychoCourses.available(allowedCourses()).some(item => item.id === courseId)) return;
-  if (courseOpened) { location.reload(); return; }
+  if (courseOpened) {   // signed in again: the allowed courses may have changed
+    if (!TychoCourses.available(allowedCourses()).some(item => item.id === courseId)) { location.reload(); return; }
+    renderCoursePicker();
+    if (materialNeedsSignIn) loadCourseMaterial();
+    if (!document.getElementById('study-area').classList.contains('hidden')) loadBank();
+    return;
+  }
   const chosen = TychoCourses.choose(allowedCourses(),
     new URLSearchParams(location.search).get('course'), localStorage.getItem('tycho_course'));
   if (!chosen) { showGate('You are not on the list for any TYCHO course yet. Please tell your instructor.'); return; }
@@ -645,13 +661,17 @@ function openCourse() {
   document.title = `TYCHO — ${course().name}`;
   document.getElementById('course-label').textContent = course().label;
   document.getElementById('msg-input').placeholder = course().placeholder;
-  const courses = TychoCourses.available(allowedCourses());
-  const select = document.getElementById('course-select');
-  select.replaceChildren(...courses.map(item => new Option(item.label, item.id, false, item.id === courseId)));
-  select.classList.toggle('hidden', courses.length < 2);
-  document.getElementById('course-title').classList.toggle('has-choice', courses.length > 1);
+  renderCoursePicker();
   if (!conversationHistory.length) renderWelcome();
   loadCourseMaterial();
+}
+
+function renderCoursePicker() {
+  const courses = TychoCourses.available(allowedCourses());
+  const select = document.getElementById('course-select');
+  select.replaceChildren(...courses.map(item => new Option(item.label, item.id, item.id === courseId, item.id === courseId)));
+  select.classList.toggle('hidden', courses.length < 2);
+  document.getElementById('course-title').classList.toggle('has-choice', courses.length > 1);
 }
 
 function switchCourse(id) {
@@ -701,6 +721,7 @@ function loadCourseMaterial() {
   const noun = course().sourceNoun;
   const Noun = noun[0].toUpperCase() + noun.slice(1);
   TychoTutor.useCourse(course());
+  materialNeedsSignIn = false;
   retrievalLoading = TychoRAG.init(course(), loadCourseFile)
     .then(() => {
       badge.textContent = `${Noun} loaded`;
@@ -714,6 +735,7 @@ function loadCourseMaterial() {
     })
     .catch(err => {
       console.warn('TychoRAG failed:', err);
+      materialNeedsSignIn = err.status === 401;
       courseFilesMissing = err.status === 404 && !course().publicFiles;
       badge.textContent = courseFilesMissing ? 'Not ready yet' : `${Noun} unavailable`;
       badge.title = courseFilesMissing ? missingMaterialText() : `The ${noun} failed to load. Refresh the page to try again.`;
@@ -1442,9 +1464,7 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     if (relay && res.status === 401) {   // password changed, or the sign-in expired
-      relayToken = '';
-      sessionStorage.removeItem('tycho_sign_in');
-      showGate('Please sign in again.');
+      endSignIn();
     }
     throw new TychoTutor.ReplyError(err.error?.message || `The AI service answered with error ${res.status}.`, res.status);
   }
@@ -1912,6 +1932,7 @@ async function loadBank() {
     const scope = typeof TychoRAG !== 'undefined' ? TychoRAG.getScope() : null;
     const enabledIds = new Set(scope?.study_tools?.enabled_topic_ids || []);
     if (enabledIds.size) questionBank.topics = questionBank.topics.filter(t => enabledIds.has(t.id));
+    document.querySelector('#study-content .study-note')?.remove();
     const sel = document.getElementById('topic-select');
     sel.innerHTML = '';
     for (const t of questionBank.topics) {
@@ -1922,12 +1943,14 @@ async function loadBank() {
     }
     logEvent('question_bank_loaded', { topic_count: questionBank.topics.length, version: questionBank.version || 'unknown' });
   } catch (e) {
-    bankLoadFailed = true;
+    bankLoadFailed = e.status !== 401;   // after signing in again, it can load
     console.warn('question_bank.json failed to load:', e);
     document.getElementById('study-content').innerHTML =
       `<div class="study-note">${e.status === 404 && !course().publicFiles
         ? `Study tools for ${escapeHtml(course().name)} have not been added yet.`
-        : 'The study questions did not load. Please refresh the page and try again.'}</div>`;
+        : e.status === 401
+          ? 'Please sign in again to load the study questions.'
+          : 'The study questions did not load. Please refresh the page and try again.'}</div>`;
     logEvent('question_bank_failed', { error: e.message || 'unknown error' });
   }
 }
@@ -1986,7 +2009,7 @@ function startFlashcards(deckOverride, topicIdOverride) {
 function startMissedReview() {
   const missed = getMissed();
   const deck = [];
-  if (!questionBank) { loadBank().then(() => startMissedReview()); return; }
+  if (!questionBank) { loadBank().then(() => { if (questionBank) startMissedReview(); }); return; }
   for (const t of questionBank.topics) {
     const fronts = missed[t.id] || [];
     for (const c of t.flashcards) if (fronts.includes(c.front)) deck.push(c);
