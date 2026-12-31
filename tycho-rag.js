@@ -15,6 +15,7 @@ const TychoRAG = (() => {
   let compiledTopics = [];
   let ready = false;
   let problems = new Map();      // "K:7.3" -> { id, book, number, page, text }
+  let figures = new Map();       // "E:1.6" -> { id, book, number, caption, piece, width, height }
   let courseVocabulary = [];     // terms used to repair misspelled topic words
 
   // Set from the course when its material is loaded.
@@ -231,6 +232,36 @@ const TychoRAG = (() => {
     return hits;
   }
 
+  // ── Figures ──
+  // Only books whose pictures were uploaded list their figures. A mention counts for such a book
+  // unless the words around it name another one ("Figure 3.2 in Kluever").
+  const FIGURE_MENTION = /\bfig(?:ures?|s?\.|s)?\s*((?:\d{1,2}\.\d{1,3})(?:\s*(?:,|and|to|or|&|[-\u2013])\s*(?:and\s+)?\d{1,2}\.\d{1,3})*)/gi;
+  function figuresNamed(text, books = Object.keys(BOOKS)) {
+    const found = new Map();
+    const value = String(text || "");
+    if (!figures.size) return [];
+    for (const match of value.matchAll(FIGURE_MENTION)) {
+      const end = match.index + match[0].length;
+      const before = value.slice(Math.max(0, match.index - 40), match.index).split(/[.!?;\n]\s/).pop();
+      const after = /^\s*(?:\([^)]{0,40}\)|(?:in|of|from)\b[^.!?;,\n]{0,40})/.exec(value.slice(end))?.[0] || "";
+      const said = askedBook(after) || askedBook(before);
+      for (const number of match[1].match(/\d+\.\d+/g)) {
+        const figure = books.filter(book => !said || book === said).map(book => figures.get(`${book}:${number}`)).find(Boolean);
+        if (figure) found.set(figure.id, figure);
+      }
+    }
+    return [...found.values()];
+  }
+
+  // The chunk that carries the caption of a figure the student names.
+  function namedFigureChunks(text) {
+    return figuresNamed(text).slice(0, 2).flatMap(figure => {
+      const at = chunks.findIndex((chunk, i) => chunk.b === figure.book && docs[i].searchable &&
+        chunk.t.includes(`Figure ${figure.number}:`));
+      return at >= 0 ? [at] : [];
+    });
+  }
+
   function compileScope(data) {
     return (data.topics || []).map(topic => {
       const patterns = {};
@@ -284,6 +315,14 @@ const TychoRAG = (() => {
     chunks = Array.isArray(data.chunks) ? data.chunks : [];
 
     problems = buildProblemIndex(data.problems);
+    figures = new Map((data.figures || []).filter(item => BOOKS[item.b]).map(item => [`${item.b}:${item.n}`,
+      { id: `${item.b}:${item.n}`, book: item.b, number: item.n, caption: item.c, piece: item.i, width: item.w, height: item.h }]));
+    for (const chunk of chunks) {
+      for (const [, number] of (chunk.t || "").matchAll(/^Figure (\d+\.\d+):/gm)) {
+        const figure = figures.get(`${chunk.b}:${number}`);
+        if (figure) figure.section = chunk.s;
+      }
+    }
     let total = 0;
     docs = chunks.map(chunk => {
       const tf = new Map();
@@ -328,6 +367,7 @@ const TychoRAG = (() => {
     const base = {
       context: "",
       sections: [],
+      figures: [],
       scopeTopics: classification,
       coverageLevel: initialCoverage,
       coverageNote: emphasizedTopics.length
@@ -348,7 +388,7 @@ const TychoRAG = (() => {
     const queryTokens = searchTokens(query);
     const expanded = new Set(queryTokens);
     for (const word of queryTokens) (SYN[word] || []).forEach(extra => expanded.add(extra));
-    const named = namedSections(query);
+    const named = [...new Set([...namedFigureChunks(rawQuery), ...namedSections(query)])];
     if (expanded.size === 0 && !named.length) return base;
 
     const scored = [];
@@ -417,6 +457,18 @@ const TychoRAG = (() => {
       return `--- ${book}, ${unnumbered ? "" : "Section "}${chunk.s}${page} ---\n${chunk.t}`;
     });
 
+    // What the student asked to see first, then the figures these excerpts show or mention.
+    const shown = new Map(figuresNamed(rawQuery).map(figure => [figure.id, figure]));
+    for (const [, index] of top) {
+      for (const figure of figuresNamed(chunks[index].t, [chunks[index].b])) shown.set(figure.id, figure);
+    }
+    // Then the other figures of the same sections, whose captions may be in a part that was not retrieved.
+    for (const [, index] of top) {
+      for (const figure of figures.values()) {
+        if (figure.book === chunks[index].b && figure.section === chunks[index].s) shown.set(figure.id, figure);
+      }
+    }
+
     const topicLabels = classification.map(x => x.label).join("; ");
     const coverageLevel = emphasizedTopics.length ? "syllabus_emphasis" : "textbook_supported";
     const relevanceLine = topicLabels
@@ -431,6 +483,7 @@ const TychoRAG = (() => {
     return {
       context,
       sections,
+      figures: [...shown.values()].slice(0, 8),
       scopeTopics: classification,
       coverageLevel,
       coverageNote: coverageLevel === "syllabus_emphasis"
@@ -445,6 +498,9 @@ const TychoRAG = (() => {
     findProblem,
     switchBook,
     searchTokens,
+    figuresNamed,
+    getFigure: id => figures.get(id) || null,
+    bookName: id => BOOKS[id]?.name || "",
     hasTerm: word => df.has(word),
     classify,
     getScope: () => scope,

@@ -311,7 +311,7 @@ let collectionConsent = false;      // true once the student acknowledges the no
 let consentElapsedMs = null;
 
 // ── State ──
-const APP_VERSION = '2026.12.31-books-2';
+const APP_VERSION = '2026.12.31-books-3';
 const LOG_SCHEMA_VERSION = '1.2';
 const CONTEXT_WINDOW_MESSAGES = 16;
 const SUMMARY_BATCH_MESSAGES = 4;
@@ -397,6 +397,27 @@ async function relayFileRequest(body) {
     throw err;
   }
   return res;
+}
+// Pictures from the instructor's books. Each is one piece of the private file figures.json and is
+// fetched only when a reply shows it.
+let figureVersion = null;
+const figurePictures = new Map();   // piece number -> promise of an address for <img>
+async function fetchFigure(piece) {
+  figureVersion ||= relayFileRequest({ course: courseId, name: 'figures.json' }).then(res => res.json()).then(data => data.version);
+  const version = await figureVersion;
+  const text = await (await relayFileRequest({ course: courseId, name: 'figures.json', version, piece })).text();
+  return URL.createObjectURL(new Blob([Uint8Array.from(atob(text), char => char.charCodeAt(0))], { type: 'image/webp' }));
+}
+function figurePicture(piece) {
+  if (!figurePictures.has(piece)) {
+    figurePictures.set(piece, fetchFigure(piece).catch(error => {
+      figurePictures.delete(piece);
+      figureVersion = null;   // the files may have been uploaded again since
+      if (error.status === 401) endSignIn();
+      throw error;
+    }));
+  }
+  return figurePictures.get(piece);
 }
 function usingRelay() { return !!PROVIDERS[provider].relay; }
 function providerReady() { return usingRelay() ? !!relayToken : !!apiKey; }
@@ -977,7 +998,7 @@ function timestamp() {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function addMessage(role, content, mode) {
+function addMessage(role, content, mode, figures) {
   const chatArea = document.getElementById('chat-area');
   const welcome = document.getElementById('welcome');
   if (welcome) welcome.remove();
@@ -1002,6 +1023,7 @@ function addMessage(role, content, mode) {
   const contentDiv = document.createElement('div');
   contentDiv.innerHTML = formatContent(content);
   bubble.appendChild(contentDiv);
+  addFigures(bubble, figures);
 
   const meta = document.createElement('div');
   meta.className = 'msg-meta';
@@ -1088,6 +1110,73 @@ function escapeHtml(value) {
   })[ch]);
 }
 
+// ── Figures from the course book ──
+const MAX_FIGURES = 2;
+
+// The figures a reply names, out of those TYCHO was told about. One shown in the last few
+// replies is not shown again unless the student asks for it.
+function figuresForReply(reply, offered, question) {
+  const earlier = conversationHistory.filter(m => m.role === 'assistant').flatMap(m => m.figures || []);
+  const allowed = new Set([...offered.map(figure => figure.id), ...earlier]);
+  const recent = /\b(?:fig(?:ure|s?\.)?|picture|diagram|drawing|show)\b/i.test(question) ? []
+    : conversationHistory.filter(m => m.role === 'assistant').slice(-3).flatMap(m => m.figures || []);
+  return TychoRAG.figuresNamed(reply).map(figure => figure.id)
+    .filter(id => allowed.has(id) && !recent.includes(id)).slice(0, MAX_FIGURES);
+}
+
+function addFigures(bubble, ids) {
+  for (const id of ids || []) {
+    const figure = RELAY_ON && TychoRAG.getFigure(id);
+    if (figure) bubble.appendChild(figureCard(figure));
+  }
+}
+
+function figureCard(figure) {
+  const card = document.createElement('figure');
+  card.className = 'book-figure';
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'figure-open';
+  open.setAttribute('aria-label', `Enlarge Figure ${figure.number}`);
+  open.style.aspectRatio = `${figure.width} / ${figure.height}`;
+  const picture = document.createElement('img');
+  picture.alt = `Figure ${figure.number}: ${figure.caption.replace(/\\[()]/g, '')}`;
+  const status = document.createElement('span');
+  status.setAttribute('role', 'status');
+  open.appendChild(status);
+  const load = async () => {
+    status.textContent = 'Loading the figure…';
+    try {
+      picture.src = await figurePicture(figure.piece);
+      open.replaceChildren(picture);
+      open.onclick = () => enlargeFigure(picture);
+    } catch (error) {
+      status.textContent = 'The figure could not be loaded. Press to try again.';
+      open.onclick = load;
+    }
+  };
+  load();
+  const caption = document.createElement('figcaption');
+  caption.innerHTML = formatContent(`**Figure ${figure.number}.** ${figure.caption}`);
+  card.append(open, caption);
+  return card;
+}
+
+function enlargeFigure(picture) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'figure-dialog';
+  dialog.setAttribute('aria-label', picture.alt.split(':')[0]);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'figure-close';
+  close.textContent = 'Close';
+  dialog.append(picture.cloneNode(), close);
+  dialog.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
 function addThinking() {
   const chatArea = document.getElementById('chat-area');
   const row = document.createElement('div');
@@ -1128,7 +1217,7 @@ function gatherTextbookContext(text) {
   if (named) currentProblem = named;
 
   let rag = TychoRAG.retrieve(text, 4);
-  const namesSection = /(?:\bsections?|\bsec\.?|§)\s*\d/i.test(text);
+  const namesSection = /(?:\bsections?|\bsec\.?|§)\s*\d/i.test(text) || TychoRAG.figuresNamed(text).length > 0;
   const matched = rag.sections.length > 0;
   if (matched && !(continuing && contentWords.length < 3 && !named && !namesSection)) {
     lastTextbookQuery = text;
@@ -1166,6 +1255,10 @@ function textbookNote(rag, decision, matched) {
   note += rag.sections.length
     ? `\n\n== SECTIONS YOU MAY CITE IN THIS REPLY ==\n${rag.sections.join('\n')}\nCite no other section number.`
     : '\n\n== SECTIONS YOU MAY CITE IN THIS REPLY ==\nNone. Do not give any section number.';
+  if (rag.figures?.length && RELAY_ON) {
+    note += `\n\n== FIGURES YOU CAN SHOW ==\n${rag.figures.map(figure => `Figure ${figure.number} (${TychoRAG.bookName(figure.book)}): ${figure.caption}`).join('\n')}\n` +
+      'The page puts the picture of any of these under your reply when you write its number, such as "Figure ' + rag.figures[0].number + '". Name one when seeing it would help the student, or when they ask for it, and no more than two. If none helps, name none. You cannot see the pictures: say only what the caption and the excerpts say.';
+  }
   if (decision.reason === 'course_topic_without_section') {
     note += course().sourceNoun === 'textbook'
       ? `\n\nThis is a course topic, but no section on it was found in ${course().sourcesPlural}. Say so in one sentence, point the student to the lecture notes, and help with the related textbook material. Do not teach the topic from outside knowledge.`
@@ -1419,17 +1512,19 @@ async function sendMessage() {
     const recentStudentText = recentHistory.filter(m => m.role === 'user').slice(-3).map(m => m.content).join('\n');
     const checked = TychoTutor.checkCitations(answered.reply, rag.sections, recentStudentText);
     const reply = checked.text;
+    const figures = retrievalReady ? figuresForReply(reply, rag.figures || [], text) : [];
     confirmedNumbers = [...new Map([...confirmedNumbers, ...answered.confirmed].map(item => [item.text, item])).values()].slice(-20);
 
     removeThinking();
     conversationHistory.push({
       role: 'assistant',
       content: reply,
+      figures,
       mode,
       interaction_id: interactionId,
       imported: false
     });
-    const bubble = addMessage('tycho', reply, mode);
+    const bubble = addMessage('tycho', reply, mode, figures);
     logEvent('chat_response_received', {
       interaction_id: interactionId,
       mode,
@@ -1442,6 +1537,7 @@ async function sendMessage() {
       textbook_problem: currentProblem?.number || '',
       calculator: answered.calculations,
       removed_citations: checked.removed,
+      figures,
       coverage_level: rag.coverageLevel || 'unclassified',
       coverage_note: rag.coverageNote || '',
       retrieved_references: rag.sections,
@@ -1648,6 +1744,7 @@ function normalizeImportedMessages(source) {
       role,
       content: sanitizeLogText(message.text ?? message.content).slice(0, 20000),
       mode,
+      figures: Array.isArray(message.figures) ? message.figures.filter(id => /^[A-Z]{1,3}:\d{1,2}\.\d{1,3}$/.test(id)).slice(0, MAX_FIGURES) : undefined,
       interaction_id: message.interaction_id || `imported-${index + 1}`,
       imported: true
     };
@@ -1759,7 +1856,7 @@ function applyImportedSession(imported) {
   const chatArea = document.getElementById('chat-area');
   chatArea.innerHTML = '';
   for (const message of conversationHistory) {
-    addMessage(message.role === 'assistant' ? 'tycho' : 'student', message.content, message.mode || importedMode);
+    addMessage(message.role === 'assistant' ? 'tycho' : 'student', message.content, message.mode || importedMode, message.figures);
   }
   showResumeNotice(conversationHistory.length, restoredCards, imported.format);
   switchTab('chat');
@@ -1863,6 +1960,7 @@ function buildSessionLog(collectionText) {
     role: message.role === 'user' ? 'student' : 'tycho',
     mode: message.mode,
     text: sanitizeLogText(message.content),
+    figures: message.figures?.length ? message.figures : undefined,
     imported: Boolean(message.imported)
   }));
   return {

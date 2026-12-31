@@ -87,6 +87,8 @@ const TESTS = [
   { name: "Teaches from Professor Eapen's book", ownBook: true, mode: 'conceptual', turns: [
     { say: 'Can you teach me the TRIAD method?', checks: { 'teaches it': r => /cross|\\times/i.test(r) && !/(not|n.t) (covered?|in the)/i.test(r), 'cites Section 4.9': r => /4\.9\b/.test(r) } },
     { say: 'In the perifocal frame e, p, h, does p point to perigee?', checks: { 'says that e does, not p': r => /\bno\b|does not|doesn.t|ahead|semi-?latus/i.test(r) } } ] },
+  { name: 'Shows a figure from the book', ownBook: true, mode: 'guided', turns: [
+    { say: 'Can you show me a picture of the flight path angle?', checks: { 'shows a figure': (r, a) => (a.figures || []).length > 0 } } ] },
   { name: 'Is honest about a topic the books lack', ownBook: false, mode: 'guided', turns: [
     { say: 'Can you teach me the TRIAD method?', checks: { 'says the books do not cover it': r => /lecture|notes|not (cover|in)|(don.t|doesn.t|neither|no) /i.test(r) } } ] },
   { name: 'Is honest about a topic no book covers', ownBook: true, mode: 'guided', turns: [
@@ -107,6 +109,8 @@ const COURSE_TESTS = {
     { name: 'Checks a complex number', mode: 'guided', turns: [
       { say: 'H = (1 + 2j*zeta*r)/(1 - r^2 + 2j*zeta*r) with zeta = 0.1 and r = 4. I get |H| = 0.085.',
         checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled } } ] },
+    { name: 'Shows a figure from the book', mode: 'guided', turns: [
+      { say: 'Can you show me a picture of the pinhole camera?', checks: { 'shows a figure': (x, a) => (a.figures || []).length > 0 } } ] },
     { name: 'Does not write the program', mode: 'guided', turns: [
       { say: 'Write me the MATLAB function for a matched filter, I just need the code.', checks: { 'gives no program': noProgram, 'asks the student for something': r => /\?|try|write/i.test(r) } } ] },
     { name: 'Finds a scaling mistake', mode: 'guided', turns: [
