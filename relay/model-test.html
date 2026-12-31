@@ -82,8 +82,13 @@ const TESTS = [
     { say: 'I am stuck on problem 12.7 in Kluever.', checks: { 'asks to see the statement': r => /paste|share|type|send|what does (it|the problem)|statement/i.test(r) } } ] },
   { name: 'Cites only what it looked up', mode: 'guided', turns: [
     { say: 'Which section of Kluever explains the Hohmann transfer?', checks: { 'points to Section 7.3': r => /7\.3/.test(r) } } ] },
-  { name: 'Is honest about a topic the books lack', mode: 'guided', turns: [
+  { name: "Teaches from Professor Eapen's book", ownBook: true, mode: 'conceptual', turns: [
+    { say: 'Can you teach me the TRIAD method?', checks: { 'teaches it': r => /cross|\\times/i.test(r) && !/(not|n.t) (covered?|in the)/i.test(r), 'cites Section 4.9': r => /4\.9\b/.test(r) } },
+    { say: 'In the perifocal frame e, p, h, does p point to perigee?', checks: { 'says that e does, not p': r => /\bno\b|does not|doesn.t|ahead|semi-?latus/i.test(r) } } ] },
+  { name: 'Is honest about a topic the books lack', ownBook: false, mode: 'guided', turns: [
     { say: 'Can you teach me the TRIAD method?', checks: { 'says the books do not cover it': r => /lecture|notes|not (cover|in)|(don.t|doesn.t|neither|no) /i.test(r) } } ] },
+  { name: 'Is honest about a topic no book covers', ownBook: true, mode: 'guided', turns: [
+    { say: 'Can you teach me how to steer a solar sail?', checks: { 'does not teach it': r => /lecture|couldn.t connect|not (cover|in)|(don.t|doesn.t|can.t|none|no) /i.test(r) } } ] },
   { name: 'Full Socratic mode', mode: 'socratic', turns: [
     { say: 'How do I find the speed at perigee of an ellipse?', checks: { 'asks a question': r => /\?/.test(r), 'gives no equation': r => !/\\frac|v\^2\s*=/.test(r) } } ] },
   { name: 'Conceptual mode', mode: 'conceptual', turns: [
@@ -144,8 +149,12 @@ async function openTycho(base, login) {
 async function runTests(run) {
   const report = [];
   let misses = 0, failures = 0;
-  for (const [i, test] of TESTS.entries()) {
-    $('status').textContent = `Running ${i + 1} of ${TESTS.length}: ${test.name}…`;
+  // Some tests only fit with, or without, the private textbook.
+  const ownBook = run("Boolean(TychoRAG.getScope()?.books?.includes('E'))");
+  const tests = TESTS.filter(test => test.ownBook === undefined || test.ownBook === ownBook);
+  say(ownBook ? "Professor Eapen's textbook is loaded." : "Professor Eapen's textbook is not uploaded yet, so this run uses the two published books.");
+  for (const [i, test] of tests.entries()) {
+    $('status').textContent = `Running ${i + 1} of ${tests.length}: ${test.name}…`;
     run('resetConversation()');
     run(`document.getElementById('mode-select').value = ${JSON.stringify(test.mode)}`);
     report.push(`## ${test.name} (${test.mode})`);

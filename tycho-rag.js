@@ -44,6 +44,9 @@ const TychoRAG = (() => {
     return s;
   }
 
+  // Equations written in LaTeX would otherwise fill the index with words such as "frac" and "mathbf".
+  const plainText = text => String(text || "").replace(/\\(?:begin|end)\{[a-z]+\*?\}|\\[a-zA-Z]+/g, " ");
+
   function tokenize(text) {
     const raw = normalizeText(text).match(/[a-z]{2,}|[a-z]\d+|\d+/g) || [];
     return raw.filter(w => !STOP.has(w));
@@ -83,8 +86,10 @@ const TychoRAG = (() => {
   // ── End-of-chapter problems ──
   // A problem number (12.7) is not a section number, and the chunks carry no problem field,
   // so the numbered statements are read out of each chapter's problem pages once at load.
-  function buildProblemIndex() {
-    const index = new Map();
+  // A book whose problems were already separated lists them in the file instead.
+  function buildProblemIndex(listed) {
+    const index = new Map((listed || []).filter(item => BOOKS[item.b]).map(item => [`${item.b}:${item.n}`,
+      { id: `${item.b}:${item.n}`, book: BOOKS[item.b].name, number: item.n, page: item.p || "", partial: false, text: item.t }]));
     for (const book of Object.keys(BOOKS)) {
       const list = chunks.filter(chunk => chunk.b === book);
       const chapterStart = n => list.findIndex(chunk => new RegExp(`^${n}\\.1(?:\\.\\d+)*\\s`).test(chunk.s || "") &&
@@ -193,9 +198,19 @@ const TychoRAG = (() => {
     if (problem) {
       const other = /Problem (\d+\.\d+)/.exec(problem.text);
       const related = other && other[1] !== problem.number && problems.get(`${problem.id.split(":")[0]}:${other[1]}`);
-      return { ...problem, related: related || null };
+      // Two books can use the same number, which matters when the student did not name one.
+      const alternatives = asked ? [] : Object.keys(BOOKS).map(book => problems.get(`${book}:${match[1]}`))
+        .filter(item => item && item.id !== problem.id && !item.partial);
+      return { ...problem, related: related || null, alternatives };
     }
     return { id: `missing:${match[1]}`, number: match[1], book: "", page: "", text: "", partial: true, related: null };
+  }
+
+  // "Professor Eapen's" after being asked which book a problem comes from.
+  function switchBook(problem, text) {
+    const asked = problem?.alternatives?.length ? askedBook(text) : "";
+    return asked && problem.alternatives.some(item => item.id.startsWith(`${asked}:`))
+      ? findProblem(`${BOOKS[asked].name} problem ${problem.number}`) : null;
   }
 
   // Finds chunks for a section the student names by number.
@@ -206,7 +221,8 @@ const TychoRAG = (() => {
     const book = askedBook(value);
     const pattern = new RegExp(`^${match[1].replace(/\./g, "\\.")}(?:\\.\\d+)*\\s`);
     const hits = [];
-    for (const only of book ? [book] : Object.keys(BOOKS)) {
+    const order = Object.keys(BOOKS).sort((a, b) => Number(Boolean(BOOKS[b].primary)) - Number(Boolean(BOOKS[a].primary)));
+    for (const only of book ? [book] : order) {
       chunks.forEach((chunk, i) => {
         if (chunk.b === only && docs[i].searchable && pattern.test(chunk.s || "")) hits.push(i);
       });
@@ -262,11 +278,11 @@ const TychoRAG = (() => {
     compiledTopics = compileScope(scope);
     chunks = Array.isArray(data.chunks) ? data.chunks : [];
 
-    problems = buildProblemIndex();
+    problems = buildProblemIndex(data.problems);
     let total = 0;
     docs = chunks.map(chunk => {
       const tf = new Map();
-      for (const word of tokenize((chunk.t || "") + " " + (chunk.s || ""))) {
+      for (const word of tokenize(plainText(chunk.t) + " " + (chunk.s || ""))) {
         tf.set(word, (tf.get(word) || 0) + 1);
       }
       let len = 0;
@@ -334,6 +350,7 @@ const TychoRAG = (() => {
     const k1 = 1.5;
     const b = 0.75;
     const N = docs.length;
+    const wantedBook = chunks.some(chunk => BOOKS[chunk.b]?.primary) ? askedBook(rawQuery) : "";
     const matchedTopicIds = new Set(classification.map(item => item.id));
     for (let i = 0; i < N; i++) {
       const doc = docs[i];
@@ -359,6 +376,9 @@ const TychoRAG = (() => {
       }
       // Syllabus mappings are a modest relevance hint, never an allowlist.
       if (matchedTopicIds.size && doc.topicIds.some(id => matchedTopicIds.has(id))) score *= 1.35;
+      // The instructor's own book leads where several books cover the same thing, unless the student names one.
+      if (BOOKS[chunks[i].b]?.primary && !wantedBook) score *= 1.3;
+      if (wantedBook && chunks[i].b === wantedBook) score *= 1.3;
       if (matchedHits > 0 && score > 0) scored.push([score, i]);
     }
 
@@ -382,13 +402,14 @@ const TychoRAG = (() => {
       const chunk = chunks[index];
       const book = BOOKS[chunk.b]?.name || chunk.b || "Course text";
       const page = chunk.p ? ` (p. ${chunk.p})` : "";
-      const citation = `${book} §${chunk.s}${page}`;
+      const unnumbered = BOOKS[chunk.b]?.primary && !/^\d/.test(chunk.s);   // "Module 4 Summary"
+      const citation = `${book}${unnumbered ? ", " : " §"}${chunk.s}${page}`;
       const citationKey = `${book}|${chunk.s}`;
       if (!seen.has(citationKey)) {
         seen.add(citationKey);
         sections.push(citation);
       }
-      return `--- ${book}, Section ${chunk.s}${page} ---\n${chunk.t}`;
+      return `--- ${book}, ${unnumbered ? "" : "Section "}${chunk.s}${page} ---\n${chunk.t}`;
     });
 
     const topicLabels = classification.map(x => x.label).join("; ");
@@ -417,6 +438,7 @@ const TychoRAG = (() => {
     init,
     retrieve,
     findProblem,
+    switchBook,
     searchTokens,
     hasTerm: word => df.has(word),
     classify,

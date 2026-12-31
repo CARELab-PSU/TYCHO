@@ -41,7 +41,16 @@ Before you start, confirm with whoever issued the key that it may power an app f
 8. Open the [relay check page](https://carelab-psu.github.io/TYCHO/relay/check.html), enter the Worker's address (it ends in `.workers.dev`), your access ID and the class password, and press **Check**. It shows whether sign-in works and which model answered, while TYCHO stays closed.
 9. Copy the Worker's address into `RELAY_URL` near the top of the script in `index.html`, with no slash at the end. Until you do this, TYCHO stays closed to everyone; this step reopens it with the new sign-in.
 
-Course files that must not be public go in an R2 bucket, which you can add later. Create one named `tycho-files` under **Storage & databases > R2**, upload each file under its course id (for example `spcv/question_bank.json`), and bind it to the Worker with the variable name `FILES`. R2 has a free allowance, but Cloudflare asks you to go through a checkout to turn it on.
+## Private course files
+
+Books and notes that must not be public go into the same D1 database, and TYCHO gives them only to signed-in people on that course.
+
+1. In the Worker's **Settings > Variables and Secrets**, add a **Secret** named `UPLOAD_PASSWORD` with 16 or more characters, then deploy. Keep it different from the class password and share it with nobody.
+2. Open the [upload page](https://carelab-psu.github.io/TYCHO/relay/upload.html), choose the course file (its name ends in `-private.json`), enter the Worker's address and that password, and press **Upload**.
+
+Uploading again replaces the earlier files. Without `UPLOAD_PASSWORD`, nobody can upload. A course file holds `{ "tycho_course": "aersp450", "files": { "textbook_chunks.json": …, "course_scope.json": …, "question_bank.json": … } }`. Never commit one: this repository is public.
+
+An R2 bucket bound as `FILES`, with files named like `spcv/question_bank.json`, also works, but Cloudflare asks you to go through a checkout to turn R2 on.
 
 Enter the key and password only in Cloudflare. Never put them in a file, a commit or a chat.
 

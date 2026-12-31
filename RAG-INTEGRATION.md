@@ -83,3 +83,7 @@ test this version with real students first.
 ~1,500 extra input tokens on technical questions, 0 on small talk. At
 Groq/Gemini free-tier or DeepSeek pricing this is negligible; on Claude/GPT
 it's roughly a tenth of a cent per message.
+
+## Private course files
+
+`course_scope.json` may list its books, for example `"books": ["K", "SJ", "E"]`; `E` switches on the instructions for Professor Eapen's textbook. `textbook_chunks.json` may hold equations in LaTeX, and a `problems` list (`{ "b": book, "n": number, "p": page, "t": statement }`) for a book whose problems were already separated. These files are uploaded with `relay/upload.html` and never committed.

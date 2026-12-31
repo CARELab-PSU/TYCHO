@@ -376,19 +376,28 @@ function restoreSignIn() {
   } catch (e) {}
 }
 // Fetches a private course file, such as relayCourseFile('spcv', 'question_bank.json').
+// The relay keeps a file compressed and in numbered pieces, because its database limits their size.
 async function relayCourseFile(course, name) {
+  const data = await (await relayFileRequest({ course, name })).json();
+  if (!data.pieces) return data;
+  const pieces = await Promise.all(Array.from({ length: data.pieces }, async (_, piece) =>
+    (await relayFileRequest({ course, name, version: data.version, piece })).text()));
+  const bytes = Uint8Array.from(atob(pieces.join('')), char => char.charCodeAt(0));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+}
+async function relayFileRequest(body) {
   const res = await fetch(RELAY_URL + '/file', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${relayToken}` },
-    body: JSON.stringify({ course, name })
+    body: JSON.stringify(body)
   });
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
     const err = new Error(data.error?.message || `The course file could not be loaded (${res.status}).`);
     err.status = res.status;
     throw err;
   }
-  return data;
+  return res;
 }
 function usingRelay() { return !!PROVIDERS[provider].relay; }
 function providerReady() { return usingRelay() ? !!relayToken : !!apiKey; }
@@ -729,6 +738,7 @@ function loadCourseMaterial() {
       badge.classList.add('ok');
       badge.title = `TYCHO can search the ${noun}`;
       const loadedScope = TychoRAG.getScope();
+      TychoCourses.useMaterial(course(), loadedScope);
       logEvent('retrieval_index_ready', {
         scope_version: loadedScope?.version || 'unknown',
         scope_authority: loadedScope?.authority || 'unknown'
@@ -1108,7 +1118,7 @@ function isTextbookIndependentMessage(text) {
 function gatherTextbookContext(text) {
   const continuing = conversationHistory.some(m => m.role === 'assistant' && !m.local_guard);
   const contentWords = TychoRAG.searchTokens(text).filter(word => /[a-z]{3,}/.test(word));
-  const named = TychoRAG.findProblem(text);
+  const named = TychoRAG.findProblem(text) || TychoRAG.switchBook(currentProblem, text);
   if (named && currentProblem && named.id !== currentProblem.id) confirmedNumbers = [];
   if (named) currentProblem = named;
 
@@ -1141,7 +1151,11 @@ function textbookNote(rag, decision, matched) {
     if (problem.related) note += `It refers to Problem ${problem.related.number}: ${problem.related.text}\n`;
     note += problem.partial
       ? `The full statement of Problem ${problem.number} is not available to you. Do not guess it: ask the student to paste it unless they already have.\n`
+      : problem.book === 'Eapen' ? 'Figures are not included.\n'
       : 'Figures are not included, and decimal points or minus signs may be missing from the scan. If a value looks wrong, trust the student\'s copy.\n';
+    for (const other of problem.alternatives || []) {
+      note += `${other.book} also has a Problem ${problem.number}: "${other.text.slice(0, 200)}..." The student did not name a book. If their words do not show which one they mean, ask before helping.\n`;
+    }
     note += `A problem number is not a section number: Problem ${problem.number} has nothing to do with Section ${problem.number}. If the student has moved on to something else, ignore this problem.`;
   }
   note += rag.sections.length
@@ -1149,7 +1163,7 @@ function textbookNote(rag, decision, matched) {
     : '\n\n== SECTIONS YOU MAY CITE IN THIS REPLY ==\nNone. Do not give any section number.';
   if (decision.reason === 'course_topic_without_section') {
     note += course().sourceNoun === 'textbook'
-      ? '\n\nThis is a course topic, but neither textbook has a section on it. Say so in one sentence, point the student to the lecture notes, and help with the related textbook material. Do not teach the topic from outside knowledge.'
+      ? `\n\nThis is a course topic, but no section on it was found in ${course().sourcesPlural}. Say so in one sentence, point the student to the lecture notes, and help with the related textbook material. Do not teach the topic from outside knowledge.`
       : '\n\nThis is a course topic, but no section of the course notes was found for it. Say so in one sentence, suggest asking the instructor, and help with the related material in the notes. Do not teach the topic from outside knowledge.';
   } else if (!matched) {
     note += `\n\nNo textbook section matched this message by itself. If it answers your last question, shows the student\'s work or continues the discussion, carry on normally. If it starts a new subject outside ${course().sourcesPlural}, decline in one friendly sentence. If it is an opening message that does not say what they are working on, ask which topic or problem it is about.`;
@@ -1728,7 +1742,7 @@ function applyImportedSession(imported) {
   confirmedNumbers = [];
   if (typeof TychoRAG !== 'undefined' && TychoRAG.isReady()) {
     for (const message of conversationHistory) {
-      if (message.role === 'user') currentProblem = TychoRAG.findProblem(message.content) || currentProblem;
+      if (message.role === 'user') currentProblem = TychoRAG.findProblem(message.content) || TychoRAG.switchBook(currentProblem, message.content) || currentProblem;
     }
   }
   lastTextbookQuery = [...conversationHistory].reverse().find(message => message.role === 'user')?.content || '';

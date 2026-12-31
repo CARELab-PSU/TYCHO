@@ -36,13 +36,47 @@ Do not include dates, deadlines, grade weights, or percentages.`;
     N: { name: 'Course notes', cite: "(?:(?:the|your|Prof(?:essor|\\.)?\\s+Eapen(?:'|\u2019)s)\\s+)?(?:course|class|lecture)\\s+notes", asked: /\b(?:course|class|lecture) notes\b/i }
   };
 
+  const hasOwnBook = scope => Boolean(scope?.books?.includes('E'));
+
+  // AERSP 450's instructions name two published books. When the signed-in material also has
+  // Professor Eapen's own book, they name three, and his notation comes first.
+  function withOwnBook(scope, parts) {
+    if (!hasOwnBook(scope)) return parts;
+    const three = text => text
+      .replace('THE TWO SUPPLIED TEXTBOOKS', 'THE THREE SUPPLIED TEXTBOOKS')
+      .replace(/in either supplied book/g, 'in any supplied book')
+      .replace(/the two course texts/g, 'the three course texts')
+      .replace(/Kluever\/Schaub excerpts/g, 'Eapen, Kluever and Schaub & Junkins excerpts')
+      .replace(/Kluever and Schaub & Junkins textbooks/g, 'Eapen, Kluever, and Schaub & Junkins textbooks')
+      .replace(/Kluever or Schaub & Junkins/g, "Eapen, Kluever, or Schaub & Junkins")
+      .replace("from a Eapen", "from an Eapen")
+      .replace('(a, e, i, \\Omega, \\omega, \\nu)', '(a, e, i, \\Omega, \\omega, f)')
+      .replace('Required text: Kluever, "Space Flight Dynamics" (2018). Schaub & Junkins excerpts',
+        `Textbooks: Professor Eapen's own "Orbit and Attitude Control of Spacecraft" is the course's own book. Kluever, "Space Flight Dynamics" (2018), is the text named in the syllabus. Schaub & Junkins excerpts`)
+      .replace(`Student: "What's the textbook for this course?"\nTYCHO: "Kluever's`,
+        `Student: "What's the textbook for this course?"\nTYCHO: "Professor Eapen's own 'Orbit and Attitude Control of Spacecraft' covers the course in six modules. The syllabus also lists Kluever's`);
+    const changed = Object.fromEntries(Object.entries(parts).map(([name, text]) => [name, three(text)]));
+    changed.boundary += `
+
+## PROFESSOR EAPEN'S TEXTBOOK COMES FIRST
+
+Professor Eapen's textbook, "Orbit and Attitude Control of Spacecraft", is written for this course in six modules: two-body orbits, ground tracks and orbit determination, orbital maneuvers, attitude description and determination, attitude dynamics, and attitude control. Excerpts from it are labeled "Eapen".
+- Where the books differ in symbols, signs, axis names or method, use Professor Eapen's. Use Kluever or Schaub & Junkins for what Eapen does not cover, or when the student is working from them, and say so briefly if their symbols differ.
+- True anomaly is \\(f\\). Another book's \\(\\theta\\) or \\(\\nu\\) for it is the same angle, but in Eapen \\(\\theta = \\omega + f\\) is measured from the ascending node.
+- The perifocal axes are \\((\\hat{e}, \\hat{p}, \\hat{h})\\): \\(\\hat{e}\\) points to periapsis along the eccentricity vector, \\(\\hat{h}\\) is along the angular momentum, and \\(\\hat{p} = \\hat{h} \\times \\hat{e}\\) lies along the semi-latus rectum, 90° ahead of periapsis. Here \\(\\hat{p}\\) does NOT point to periapsis. In the PQW notation of other books, P is \\(\\hat{e}\\) and Q is \\(\\hat{p}\\). If it is unclear which a student means, ask.
+- Attitude determination from vector observations is covered: TRIAD (Eapen Section 4.9), Davenport's q-method (4.10) and OLAE (4.11). Cite them only when they are on the list of sections for the reply.
+- Equations in the Eapen excerpts are in LaTeX. Keep their symbols, and write them with this course's delimiters. The number after an equation, such as (4.43), is an equation number, not a section number.
+- Several books use the same problem numbers. If it is unclear which book a student's problem comes from, ask.`;
+    return changed;
+  }
+
   const COURSES = {
     aersp450: {
       name: 'AERSP 450',
       title: 'Orbit & Attitude Dynamics',
       promptTitle: 'AERSP 450: Orbit and Attitude Dynamics',
       label: 'AERSP 450 · Orbit & Attitude Dynamics',
-      publicFiles: true,          // until its textbook files move behind the relay
+      publicFiles: true,          // used until the private files are uploaded to the relay
       sources: 'Kluever or Schaub & Junkins',
       sourceNoun: 'textbook',
       sourcesPlural: 'the two textbooks',
@@ -66,7 +100,20 @@ Do not include dates, deadlines, grade weights, or percentages.`;
         SJ: {
           name: 'Schaub & Junkins', cite: "Schaub(?:\\s*(?:&|and)\\s*Junkins)?(?:[\u2019']s?)?", asked: /schaub|junkins|\bS&J\b/i,
           problemHeading: chapter => new RegExp(`\\bProblems ${chapter}\\.1\\s`)
+        },
+        // Professor Eapen's own book. Its text is private, so it is only there after sign-in.
+        E: {
+          name: 'Eapen', primary: true,
+          cite: "(?:Prof(?:essor|\\.)?\\s+)?(?:Roshan\\s+)?Eapen(?:[\u2019']s)?(?:\\s+(?:text)?book|\\s+(?:lecture\\s+)?notes)?",
+          asked: /\beapen|\b(?:lecture|course|class) notes\b|\b(?:the |our |your )?prof(?:essor)?(?:'s|\u2019s) (?:text)?book\b/i
         }
+      },
+      // Used in place of the entries above once the material includes Professor Eapen's book.
+      withOwnBook: {
+        sources: "Professor Eapen's textbook, Kluever, or Schaub & Junkins",
+        sourcesPlural: 'the three textbooks',
+        guideNote: `textbooks: Professor Eapen's "Orbit and Attitude Control of Spacecraft" and Kluever "Space Flight Dynamics"`,
+        citeNote: "Cite section numbers with the book's name (Eapen, Kluever, or Schaub & Junkins) where the excerpts identify them."
       },
       search: {
         normalize: [
@@ -83,7 +130,9 @@ Do not include dates, deadlines, grade weights, or percentages.`;
           [/torque[\s-]?free/g, "torquefree"],
           [/reaction[\s-]?wheels?\b/g, "reactionwheel"],
           [/gimbal[\s-]?lock/g, "gimballock"],
-          [/patched[\s-]?conics?\b/g, "patchedconic"]
+          [/patched[\s-]?conics?\b/g, "patchedconic"],
+          [/\bq[\s-]method\b/g, "davenport"],
+          [/\btles?\b/g, "two line element"]
         ],
         synonyms: {
             semimajor: ["axis", "energy"],
@@ -101,6 +150,10 @@ Do not include dates, deadlines, grade weights, or percentages.`;
             dcm: ["direction", "cosine", "matrix", "rotation"],
             patchedconic: ["sphere", "influence", "transfer"],
             reactionwheel: ["momentum", "exchange", "control"],
+            davenport: ["wahba", "eigenvalue", "quaternion"],
+            wahba: ["davenport"],
+            detumble: ["detumbling", "tumbling"],
+            olae: ["rodrigues", "least", "squares"],
             gibbs: ["position", "vectors", "velocity"],
             gauss: ["observation", "angles", "orbit"]
         },
@@ -114,23 +167,23 @@ Do not include dates, deadlines, grade weights, or percentages.`;
         routes: [
             {
               query: /(?:perigee|periapsis|apogee|apoapsis).*(?:fast|speed|velocity)|(?:fast|speed|velocity).*(?:perigee|periapsis|apogee|apoapsis)/,
-              sections: { K: [/^2\.3\.2(?:\.|\s|$)/i, /^2\.5(?:\.|\s|$)/i], SJ: [/^8\.3\.3(?:\.|\s|$)/i] }
+              sections: { K: [/^2\.3\.2(?:\.|\s|$)/i, /^2\.5(?:\.|\s|$)/i], SJ: [/^8\.3\.3(?:\.|\s|$)/i], E: [/^1\.8\.2(?:\.|\s|$)/i] }
             },
             {
               query: /gimballock/,
-              sections: { SJ: [/^3\.2(?:\.|\s|$)/i] }
+              sections: { SJ: [/^3\.2(?:\.|\s|$)/i], E: [/^4\.3\.2(?:\.|\s|$)/i] }
             },
             {
               query: /quaternion|eulerparameter/,
-              sections: { SJ: [/^3\.4(?:\.|\s|$)/i] }
+              sections: { SJ: [/^3\.4(?:\.|\s|$)/i], E: [/^4\.5(?:\.|\s|$)/i] }
             },
             {
               query: /patchedconic/,
-              sections: { K: [/^10\.2(?:\.|\s|$)/i], SJ: [/^12\.5(?:\.|\s|$)/i] }
+              sections: { K: [/^10\.2(?:\.|\s|$)/i], SJ: [/^12\.5(?:\.|\s|$)/i], E: [/^3\.8(?:\.|\s|$)/i] }
             }
         ]
       },
-      instructions: () => ({
+      instructions: scope => withOwnBook(scope, {
         boundary: `## YOUR KNOWLEDGE BOUNDARY — THE TWO SUPPLIED TEXTBOOKS
 
 Teach content supported by the supplied Kluever and Schaub & Junkins textbooks. Search their full content rather than restricting help to exact syllabus phrases. The syllabus is broad and non-exhaustive, but the textbooks are the knowledge boundary.
@@ -399,6 +452,11 @@ TYCHO: "Let's get you unstuck. Forget the whole problem for a second — what is
     return wanted.map(id => list.find(course => course.id === id)).find(Boolean) || list[0] || null;
   }
 
+  // Some wording depends on the material that was loaded, not only on the course.
+  function useMaterial(course, scope) {
+    if (hasOwnBook(scope) && course.withOwnBook) Object.assign(course, course.withOwnBook);
+  }
+
   function systemPrompt(course, scope) {
     const x = course.instructions(scope);
     return `You are TYCHO, the AI Teaching Assistant for ${course.promptTitle} at Penn State University, taught by Professor Roshan Eapen.
@@ -565,5 +623,5 @@ ${x.worked}
 Remember: a student who can solve the next problem alone is the only measure of success. Getting them the answer tonight helps nobody.`;
   }
 
-  return { get, available, choose, systemPrompt, DEFAULT_ID };
+  return { get, available, choose, useMaterial, systemPrompt, DEFAULT_ID };
 })();
