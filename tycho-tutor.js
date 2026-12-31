@@ -128,12 +128,23 @@ const TychoTutor = (() => {
         if (Object.hasOwn(variables, token)) return variables[token];
         if (take("(")) {
           const fn = Object.hasOwn(FUNCTIONS, token) ? FUNCTIONS[token] : fail(`unknown function ${token}`);
+          const from = at;
           const values = list(")");
+          // sin(delta_i/2) with delta_i = 11.5 is an angle in degrees given to a function in radians.
+          const inside = tokens.slice(from, at - 1);
+          if (/^(?:sin|cos|tan)$/.test(token) && /^-?[A-Za-z_]\w*(?:[*/][\d.]+)?$/.test(inside.join("")) &&
+              Math.abs(evaluate(inside.find(part => /^[A-Za-z_]/.test(part)), variables)) > 2 * Math.PI) {
+            fail(`the angle looks like degrees, so use ${token}d`);
+          }
           // A stray comma, as in sqrt(398,600), must not pass as a second value.
           if (fn.length ? values.length !== fn.length : !values.length) fail(`${token} got ${values.length} values`);
           return fn(...values);
         }
-        return Object.hasOwn(CONSTANTS, token) ? CONSTANTS[token] : fail(`${token} has no value`);
+        if (Object.hasOwn(CONSTANTS, token)) return CONSTANTS[token];
+        // "deltai" after "delta_i=..." is the same name written two ways, unless two names fit.
+        const plain = name => name.replace(/_/g, "").toLowerCase();
+        const similar = Object.keys(variables).filter(name => plain(name) === plain(token));
+        return similar.length === 1 ? variables[similar[0]] : fail(`${token} has no value`);
       }
       return fail(`"${token}" is not understood`);
     }
@@ -188,6 +199,8 @@ Rules:
 - Choose the method the problem calls for. Think about which orbit, radius, frame, sign and unit applies before you write.
 - Give each result a descriptive name, in the unit the student used.
 - In orbit problems, unless the problem says otherwise: Earth mu=398600 km^3/s^2 and radius 6378 km. An altitude is not a radius.
+- Only calculate. Leave out conditions and comparisons such as if, < or >: the values are compared for you.
+- Spell each name the same way every time.
 - One assignment per step, separated by semicolons. Plain numbers and * / ^ ( ). Write every multiplication sign. No LaTeX, no comments, no units.
 - Available: sqrt, exp, ln, log10, abs, min, max, mod; sin, cos, tan, asin, acos, atan, atan2 in radians; sind, cosd, tand, asind, acosd, atand, atan2d in degrees; sinh, cosh, tanh, asinh, acosh, atanh; vectors [1,2,3] with dot, cross, norm, unit; matrices [[1,0],[0,1]] with *, transpose, det, trace; kepler(M,e) gives the anomaly in radians.
 
@@ -212,8 +225,16 @@ If the student states no result of their own (for example, they only paste a pro
       statedNumbers(earlierStudentText).length > 0;
   }
 
-  // Compared in code, so no model has to judge whether two numbers agree.
-  function compareNumbers(text, results) {
+  // A line such as better=if(a<b,"single","double") is a verdict, not a calculation. The values it
+  // compares are already there, so it is dropped instead of being reported as an error.
+  function runCheck(answer) {
+    const steps = calculatorRequest(answer).split(";").filter(step => !/\bif\s*\(|[<>?"\u2264\u2265]|==/.test(step));
+    return calculate(steps.join(";"));
+  }
+
+  // Compared in code, so no model has to judge whether two numbers agree. `confirmed` holds the
+  // numbers already found right in this chat, as { text, name }.
+  function compareNumbers(text, results, confirmed = []) {
     const computed = results.filter(result => result.ok).flatMap(result => {
       const [, name, right] = /^([^=\s]+)\s*=\s*(.*)$/.exec(result.line) || [null, result.line, ""];
       return [result.value].flat(2).map(value => ({ name, value, given: /^-?[\d.]+(?:e[+-]?\d+)?$/i.test(right) }));
@@ -223,7 +244,9 @@ If the student states no result of their own (for example, they only paste a pro
       [1 / DEG, " in degrees"], [DEG, " in radians"]];
     return statedNumbers(text).map(entry => {
       for (const [scale, note] of scales) {
-        for (const item of computed) {
+        // Closest first: two computed values can both be within the tolerance.
+        const nearest = [...computed].sort((a, b) => Math.abs(entry.value - a.value * scale) - Math.abs(entry.value - b.value * scale));
+        for (const item of nearest) {
           const target = item.value * scale;
           const size = Math.abs(target);
           const decimals = (/\.(\d+)/.exec(entry.text)?.[1] || "").length;
@@ -233,24 +256,34 @@ If the student states no result of their own (for example, they only paste a pro
           if (Math.abs(entry.value - target) <= tolerance) return { ...entry, status: item.given ? "given" : "agrees", name: item.name, note };
         }
       }
+      const before = confirmed.find(item => Number(item.text) === entry.value);
+      if (before) return { ...entry, status: "agrees", name: before.name, note: "" };
       return { ...entry, status: inputs.has(entry.value) ? "given" : "unmatched", name: "", note: "" };
     });
   }
 
+  function confirmedNote(confirmed) {
+    return confirmed.length
+      ? `FOUND RIGHT EARLIER IN THIS CHAT: ${confirmed.map(item => `the student's ${item.text} is ${item.name}`).join("; ")}. These are settled. Do not ask the student to work them out, complete or check them again.\n`
+      : "";
+  }
+
   // What the reply writer is told. Empty when nothing could be worked out.
-  function checkReport(text, results) {
+  function checkReport(text, results, confirmed = []) {
     if (!results.some(result => result.ok)) return "";
-    const compared = compareNumbers(text, results);
+    const compared = compareNumbers(text, results, confirmed);
     const agrees = compared.filter(entry => entry.status === "agrees");
     const unmatched = compared.filter(entry => entry.status === "unmatched");
     return "[PRIVATE CHECK OF THE STUDENT'S NUMBERS, not written by the student]\n" +
       results.map(result => result.text).join("\n") + "\n" +
       (agrees.length ? `AGREES: ${agrees.map(entry => `the student's ${entry.text} is ${entry.name}${entry.note}`).join("; ")}.\n` : "") +
       (unmatched.length ? `No calculated value matches: ${unmatched.map(entry => entry.text).join(", ")}.\n` : "") +
+      confirmedNote(confirmed) +
       "How to use this:\n" +
       "- A number that agrees is RIGHT, provided the name is the quantity the student means. Say so in your first sentence, and do not ask the student to recheck, re-derive or justify it.\n" +
       "- A number with no match may be given data, the result of another valid method, or a mistake. Call it wrong only if the calculation covers that same quantity and you can name the mistake. Otherwise ask how they got it, without hinting that it is wrong.\n" +
-      "- When you compare options, rely on these values and not on your impression.\n" +
+      "- When you compare options, rely on these values and on numbers found right earlier, not on your impression. If the student's conclusion follows from them, say that the conclusion is right too, and do not ask for more work before accepting it.\n" +
+      "- A line that could not be worked out says nothing about the student's work. Do not raise doubts because of it.\n" +
       "- Do not mention this check, and do not reveal any calculated value the student has not already stated.";
   }
 
@@ -380,7 +413,7 @@ If the student states no result of their own (for example, they only paste a pro
 
   return {
     useCourse, calculate, calculatorRequest, withoutCalculatorLines, checkCitations,
-    CHECK_PROMPT, needsNumberCheck, compareNumbers, checkReport,
+    CHECK_PROMPT, needsNumberCheck, runCheck, compareNumbers, confirmedNote, checkReport,
     judgeMessage, ReplyError, retryDelay, failureMessage
   };
 })();

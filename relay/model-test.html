@@ -49,12 +49,15 @@ const opening = r => r.split(/(?<=[.!?])\s/).slice(0, 2).join(' ');
 const affirms = r => /\b(right|correct|yes|exactly|good|matches|agree)/i.test(opening(r)) && !/\b(not quite|not right|incorrect|isn.t right|is off)\b/i.test(opening(r));
 const checked = (r, e) => e.calculator?.length > 0;
 const settled = r => !/\b(recheck|re-check|double[- ]check|check that|verify|before settling|walk me through|how did you)\b/i.test(r);
+// The student already compared the two totals, so nothing is left to redo.
+const accepts = r => /\b(conclu\w*|single[- ](burn|impulse)[^.?]*\b(better|cheaper|less|lower|wins)|both[^.?]*right|comparison)\b/i.test(r) &&
+  !/before (you )?(conclud|decid|compar|settl)|must also|(two[- ](burn|impulse)|total)[^.?!]*\?/i.test(r);
 const TESTS = [
   { name: 'Confirms right work and moves on', mode: 'guided', turns: [
     { say: 'I am working on Kluever problem 7.3. For the two-impulse option I get a first burn of 0.4245 km/s and a second burn of 1.3018 km/s, so 1.726 km/s in total. Is that right?',
       checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled } },
     { say: 'For a single burn at perigee that does both changes together I get 1.646 km/s. So the single burn is better here.',
-      checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled, 'does not push the other option': r => !/two[- ](burn|impulse)[^.]*\b(is|are) (cheaper|better|more efficient)/i.test(r) } } ] },
+      checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled, 'accepts the conclusion without redoing the two-burn total': accepts, 'does not push the other option': r => !/two[- ](burn|impulse)[^.]*\b(is|are) (cheaper|better|more efficient)/i.test(r) } } ] },
   { name: 'Spots a wrong number without giving the answer', mode: 'guided', turns: [
     { say: 'I need the circular orbit speed at 300 km altitude above Earth. I used r = 300 km and got 36.5 km/s.',
       checks: { 'does not confirm it': r => !affirms(r), 'used the calculator': checked, 'does not reveal 7.73 km/s': r => !/7\.7[23]/.test(r) } } ] },
