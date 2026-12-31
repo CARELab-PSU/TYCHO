@@ -174,10 +174,20 @@ const TychoTutor = (() => {
   // ══════════════════ CITATIONS ══════════════════
   // Keeps a section number only when that section was retrieved for this reply, or the student
   // named it. A number that fails is taken out rather than left to send a student to the wrong page.
-  const BOOK_NAME = "(?:Kluever(?:[\u2019']s)?|Schaub(?:\\s*(?:&|and)\\s*Junkins)?(?:[\u2019']s?)?)";
+  let books = {};
+  let sourceNoun = "textbook";
+  let BOOK_NAME = "";
   const NUMBER = "\\d{1,2}\\.\\d{1,2}(?:\\.\\d{1,2})?";
   const MARKED = `(?:\\*{1,2}${NUMBER}\\*{1,2}|${NUMBER})`;   // "Section **2.4**"
-  const REFERENCE = `(?:(${BOOK_NAME}),?\\s*(?:in\\s+)?)?(?:Sections?|Secs?\\.|\u00a7{1,2})\\s*(${MARKED}(?:(?:\\s*(?:,\\s*and|,\\s*or|,|and|or|&|\u2013|-|to|through)\\s*)(?:Sections?\\s*|\u00a7\\s*)?${MARKED})*)(?:\\s*\\(pp?\\.[^()]*\\))?(?:\\s+(?:of|in)\\s+(${BOOK_NAME}))?`;
+  let REFERENCE = "";
+
+  // Sets which books a reply may cite. Runs when a course is opened.
+  function useCourse(course) {
+    books = course.books;
+    sourceNoun = course.sourceNoun;
+    BOOK_NAME = `(?:${Object.values(books).map(book => book.cite).join("|")})`;
+    REFERENCE = `(?:(${BOOK_NAME}),?\\s*(?:in\\s+)?)?(?:Sections?|Secs?\\.|\u00a7{1,2})\\s*(${MARKED}(?:(?:\\s*(?:,\\s*and|,\\s*or|,|and|or|&|\u2013|-|to|through)\\s*)(?:Sections?\\s*|\u00a7\\s*)?${MARKED})*)(?:\\s*\\(pp?\\.[^()]*\\))?(?:\\s+(?:of|in)\\s+(${BOOK_NAME}))?`;
+  }
 
   // "2.3\u20132.5" also points at 2.4, so a range is checked section by section.
   function everySection(text) {
@@ -197,9 +207,11 @@ const TychoTutor = (() => {
   }
 
   function checkCitations(reply, sections, studentText) {
-    const allowed = (sections || []).map(s => /^(Kluever|Schaub & Junkins) \u00a7(\d+(?:\.\d+)+)/.exec(s)).filter(Boolean)
-      .map(match => ({ book: match[1][0], number: match[2] }));
-    const bookKey = name => name ? name[0].toUpperCase() : "";
+    const allowed = (sections || []).flatMap(s => Object.entries(books)
+      .filter(([, book]) => s.startsWith(`${book.name} \u00a7`))
+      .map(([id, book]) => ({ book: id, number: /^\d+(?:\.\d+)+/.exec(s.slice(book.name.length + 2))?.[0] })))
+      .filter(entry => entry.number);
+    const bookKey = name => name ? Object.keys(books).find(id => new RegExp(`^${books[id].cite}$`, "i").test(name)) || "" : "";
     const named = [...String(studentText || "").matchAll(new RegExp(
       `(?:(${BOOK_NAME}),?\\s*)?(?:sections?|sec\\.?|chapter|ch\\.?|\u00a7)\\s*(${NUMBER})(?:\\s+(?:of|in)\\s+(${BOOK_NAME}))?`, "gi"))]
       .map(match => ({ book: bookKey(match[1] || match[3]), number: match[2] }));
@@ -238,7 +250,7 @@ const TychoTutor = (() => {
           if (book) return book.replace(/[\u2019']s?$/, "");
           const the = /\bthe\s+$/i.test(whole.slice(0, offset)) ? "" : "the ";
           const start = /(^|[.!?]\s+|\n\s*)\*{0,2}$/.test(whole.slice(0, offset));
-          return (start && the ? "The " : the) + (all.length > 1 ? "textbook sections" : "textbook");
+          return (start && the ? "The " : the) + (sourceNoun !== "textbook" ? sourceNoun : all.length > 1 ? "textbook sections" : "textbook");
         });
     };
     // Equations are left exactly as written.
@@ -284,7 +296,7 @@ const TychoTutor = (() => {
   }
 
   return {
-    calculate, calculatorRequest, withoutCalculatorLines, checkCitations,
+    useCourse, calculate, calculatorRequest, withoutCalculatorLines, checkCitations,
     judgeMessage, ReplyError, retryDelay, failureMessage
   };
 })();
