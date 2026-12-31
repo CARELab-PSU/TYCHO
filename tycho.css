@@ -233,7 +233,7 @@ body {
 .warn-bar { display: block; font-size: 14px; color: var(--warm); }
 .warn-bar a { color: var(--ink); }
 .api-label { font-size: 14px; color: var(--ink-2); }
-#provider-select, #model-input, #api-key-input, #topic-select, #gate-input {
+#provider-select, #model-input, #api-key-input, #topic-select, #gate-id, #gate-input {
   min-height: 46px;
   padding: 0 14px;
   border: 1px solid var(--line-strong);
@@ -454,7 +454,7 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
   font-size: 16px;
   line-height: 1.5;
 }
-#msg-input::placeholder, #gate-input::placeholder { color: var(--ink-2); opacity: 1; }
+#msg-input::placeholder, #gate-id::placeholder, #gate-input::placeholder { color: var(--ink-2); opacity: 1; }
 .composer-row { display: flex; align-items: center; gap: 8px; }
 
 #reset-btn, .mode-pill {
@@ -662,7 +662,7 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
 .gate-logo { width: 72px; height: 72px; margin: 0 auto 18px; }
 .gate-title { font: 700 44px/1 var(--display); letter-spacing: -.01em; }
 .gate-sub { margin: 12px 0 28px; font-size: 15px; line-height: 1.45; color: var(--ink-2); text-wrap: balance; }
-#gate-input { min-height: 52px; margin-bottom: 12px; border-radius: 26px; text-align: center; font-size: 16px; }
+#gate-id, #gate-input { min-height: 52px; margin-bottom: 12px; border-radius: 26px; text-align: center; font-size: 16px; }
 .gate-btn { min-height: 52px; border-radius: 26px; }
 .gate-err { min-height: 24px; margin-top: 12px; font-size: 14px; color: var(--warm); }
 .gate-hint { font-size: 14px; line-height: 1.5; color: var(--ink-2); }

@@ -5,7 +5,11 @@
 // Settings > Variables and Secrets, with the type "Secret":
 //   PSU_API_KEY      the Penn State gateway key
 //   CLASS_PASSWORD   the class password (12 or more characters)
-// It also needs a D1 database bound as DB, which only stores usage counters.
+//   LOG_URL          optional: the Power Automate address that saves session logs
+// Add one allowed list per course as type "Text", named ACCESS_ plus the course id:
+//   ACCESS_AERSP450  everyone who may use that course, separated by spaces, commas or lines
+// It also needs a D1 database bound as DB, which only stores usage counters. An R2 bucket
+// bound as FILES is optional and holds private course files, named like spcv/question_bank.json.
 
 // Any of these can be overridden by a plain-text variable of the same name.
 const DEFAULTS = {
@@ -19,13 +23,16 @@ const DEFAULTS = {
   MAX_OUTPUT_TOKENS: '4096',        // includes the model's hidden reasoning
   ALLOWED_ORIGINS: 'https://carelab-psu.github.io',
   CLASS_DAILY_LIMIT: '1500',        // all students together, per UTC day
-  SESSION_DAILY_LIMIT: '300',       // one sign-in, per UTC day
-  SESSION_MINUTE_LIMIT: '30',
-  FAILED_LOGIN_LIMIT: '100',         // wrong passwords per network, per 15 minutes
-  TOKEN_DAYS: '7'
+  PERSON_DAILY_LIMIT: '300',        // one person, per UTC day
+  PERSON_MINUTE_LIMIT: '30',
+  FAILED_LOGIN_LIMIT: '100',         // failed sign-ins per network, per 15 minutes
+  SIGN_IN_HOURS: '12'
 };
 
 const MAX_BODY_BYTES = 300000;
+const MAX_LOG_BYTES = 2000000;
+const FILES_PER_DAY = 200;          // one person
+const LOGS_PER_DAY = 300;           // one person; a log is re-sent each time the tab is hidden
 const MAX_MESSAGES = 40;
 const enc = new TextEncoder();
 
@@ -62,9 +69,15 @@ export default {
         console.error('Setup incomplete: check PSU_API_KEY, DB and CLASS_PASSWORD (12+ characters).');
         throw new Refusal(503, 'TYCHO is not set up yet. Please tell your instructor.');
       }
+      if (!(await accessList(env)).size) {
+        console.error('Setup incomplete: add at least one ACCESS_ list, such as ACCESS_AERSP450.');
+        throw new Refusal(503, 'TYCHO is not set up yet. Please tell your instructor.');
+      }
       const path = new URL(request.url).pathname;
       if (path === '/login') return reply(200, await login(request, env, cfg));
       if (path === '/chat') return reply(200, await chat(request, env, cfg));
+      if (path === '/file') return new Response(await courseFile(request, env), { headers });
+      if (path === '/log') return reply(200, await saveLog(request, env, cfg));
       throw new Refusal(404, 'Not found.');
     } catch (err) {
       if (err instanceof Refusal) return reply(err.status, { error: { message: err.message } });
@@ -78,7 +91,7 @@ export default {
 // ── Routes ──
 
 async function login(request, env, cfg) {
-  const { password } = await readJson(request);
+  const { id, password } = await readJson(request);
   const now = Date.now();
   const network = await hmac(env, 'ip:' + (request.headers.get('CF-Connecting-IP') || 'unknown'));
   const windowMs = 15 * 60000;
@@ -88,32 +101,35 @@ async function login(request, env, cfg) {
   // Every attempt is counted before the password is checked, so simultaneous guesses
   // cannot slip past the limit. A correct password gives its count back below.
   if (await count(env, failKey, now + windowMs) > failLimit) {
-    throw new Refusal(429, 'Too many wrong passwords from this network. Try again in 15 minutes.');
+    throw new Refusal(429, 'Too many failed sign-ins from this network. Try again in 15 minutes.');
   }
   // Compare fixed-length digests so timing reveals nothing about the password.
   const given = await hmac(env, 'pw:' + (typeof password === 'string' ? password.trim() : ''));
   const wanted = await hmac(env, 'pw:' + env.CLASS_PASSWORD.trim());
-  if (!sameText(given, wanted)) {
-    throw new Refusal(401, 'Incorrect password. Check the course Canvas page.');
+  const person = await personKey(env, typeof id === 'string' ? id.trim() : '');
+  const courses = (await accessList(env)).get(person);
+  // One message for both, so nobody can test which IDs are on a list.
+  if (!sameText(given, wanted) || !courses) {
+    throw new Refusal(401, 'That ID and password were not accepted. Capital letters matter.');
   }
 
   await env.DB.prepare('UPDATE usage SET n = n - 1 WHERE id = ?').bind(failKey).run();
   await env.DB.prepare('DELETE FROM usage WHERE expires < ?').bind(now).run();
-  const expires = now + Number(cfg('TOKEN_DAYS')) * 86400000;
-  const payload = `${crypto.randomUUID()}.${expires}`;
-  return { token: `${payload}.${await hmac(env, 'token:' + payload)}`, expires };
+  const expires = now + Number(cfg('SIGN_IN_HOURS')) * 3600000;
+  const payload = `${person}.${expires}`;
+  return { token: `${payload}.${await hmac(env, 'token:' + payload)}`, expires, courses };
 }
 
 async function chat(request, env, cfg) {
-  const session = await checkToken(request, env);
-  const messages = cleanMessages(await readJson(request));
+  const { person, data } = await openCourse(request, env);
+  const messages = cleanMessages(data);
 
   const now = Date.now();
   const day = new Date(now).toISOString().slice(0, 10);
   const dayEnd = now + 2 * 86400000;
-  if (await count(env, `min:${session}:${Math.floor(now / 60000)}`, now + 120000) > Number(cfg('SESSION_MINUTE_LIMIT')))
+  if (await count(env, `min:${person}:${Math.floor(now / 60000)}`, now + 120000) > Number(cfg('PERSON_MINUTE_LIMIT')))
     throw new Refusal(429, 'You are sending messages very quickly. Wait a minute and try again.');
-  if (await count(env, `day:${session}:${day}`, dayEnd) > Number(cfg('SESSION_DAILY_LIMIT')))
+  if (await count(env, `day:${person}:${day}`, dayEnd) > Number(cfg('PERSON_DAILY_LIMIT')))
     throw new Refusal(429, 'You have reached today’s TYCHO limit. It resets tomorrow.');
   if (await count(env, `class:${day}`, dayEnd) > Number(cfg('CLASS_DAILY_LIMIT')))
     throw new Refusal(429, 'The class has reached today’s TYCHO limit. It resets tomorrow.');
@@ -184,9 +200,69 @@ async function callGateway(url, keyHeaders, body, readText, timeoutMs) {
   }
 }
 
+// Course files that must not be public, given only to people on that course's list.
+async function courseFile(request, env) {
+  const { person, data } = await openCourse(request, env);
+  if (!/^[a-z_]{1,40}\.json$/.test(data.name)) throw new Refusal(400, 'The request was not understood.');
+  const now = Date.now();
+  if (await count(env, `file:${person}:${new Date(now).toISOString().slice(0, 10)}`, now + 2 * 86400000) > FILES_PER_DAY)
+    throw new Refusal(429, 'You have opened TYCHO too many times today. Try again tomorrow.');
+  const file = env.FILES && await env.FILES.get(`${data.course}/${data.name}`);
+  if (!file) throw new Refusal(404, 'This course file is not available yet.');
+  return file.body;
+}
+
+// Passes a session log on to the instructor's storage. The relay keeps no copy and adds nothing
+// about who sent it. The pass travels in the body because a closing page cannot send headers reliably.
+async function saveLog(request, env, cfg) {
+  const { token, log } = await readJson(request, MAX_LOG_BYTES);
+  const { person } = await checkToken(typeof token === 'string' ? token : '', env);
+  if (!log || typeof log !== 'object' || !log.session) throw new Refusal(400, 'The request was not understood.');
+  if (!env.LOG_URL) throw new Refusal(503, 'Log collection is not set up.');
+  const now = Date.now();
+  if (await count(env, `log:${person}:${new Date(now).toISOString().slice(0, 10)}`, now + 2 * 86400000) > LOGS_PER_DAY)
+    throw new Refusal(429, 'Too many logs today.');
+  let status = 0;
+  try {
+    const res = await fetch(env.LOG_URL, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(log),
+      signal: AbortSignal.timeout(30000)
+    });
+    if (res.ok) return { saved: true };
+    status = res.status;
+  } catch (err) { /* reported below */ }
+  console.error('Log storage status:', status);
+  throw new Refusal(502, 'The log could not be saved.');
+}
+
 // ── Helpers ──
 
-async function readJson(request) {
+// Who may use what, as scrambled person -> course ids. Built once per list version.
+let accessCache = { source: '', map: new Map() };
+async function accessList(env) {
+  const lists = Object.keys(env).filter(k => k.startsWith('ACCESS_') && typeof env[k] === 'string').sort();
+  const source = JSON.stringify([env.PSU_API_KEY, env.CLASS_PASSWORD, ...lists.map(k => [k, env[k]])]);
+  if (accessCache.source === source) return accessCache.map;
+  const map = new Map();
+  for (const name of lists) {
+    const course = name.slice('ACCESS_'.length).toLowerCase();
+    for (const id of new Set(env[name].split(/[\s,;]+/).filter(Boolean))) {
+      const person = await personKey(env, id);
+      map.set(person, [...(map.get(person) || []), course]);
+    }
+  }
+  accessCache = { source, map };
+  return map;
+}
+
+// The relay's database and the browser only ever hold this scrambled form of an ID.
+function personKey(env, id) { return hmac(env, 'person:' + id); }
+
+
+async function readJson(request, maxBytes = MAX_BODY_BYTES) {
   // Read in pieces and stop at the limit, so an oversized upload is never held in memory.
   const decoder = new TextDecoder();
   let raw = '', size = 0;
@@ -196,7 +272,7 @@ async function readJson(request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         await reader.cancel().catch(() => {});
         throw new Refusal(413, 'That message is too long.');
       }
@@ -219,21 +295,34 @@ function cleanMessages(data) {
   return list.map(m => ({ role: m.role, content: m.content }));
 }
 
-async function checkToken(request, env) {
-  const token = (request.headers.get('Authorization') || '').replace(/^Bearer /, '');
-  const [id, expires, signature, extra] = token.split('.');
+// Signed in, and on the list for the course the request names.
+async function openCourse(request, env) {
+  const { person, courses } = await checkToken((request.headers.get('Authorization') || '').replace(/^Bearer /, ''), env);
+  const data = await readJson(request);
+  if (!courses.includes(data.course)) throw new Refusal(403, 'You are not on the list for this course. Please ask your instructor.');
+  return { person, data };
+}
+
+// The list is checked on every request, so taking someone off it works at once.
+async function checkToken(token, env) {
+  const [person, expires, signature, extra] = token.split('.');
   const valid = signature && extra === undefined &&
-    sameText(signature, await hmac(env, `token:${id}.${expires}`)) && Number(expires) > Date.now();
-  if (!valid) throw new Refusal(401, 'Please enter the class password again.');
-  return id;
+    sameText(signature, await hmac(env, `token:${person}.${expires}`)) && Number(expires) > Date.now();
+  const courses = valid && (await accessList(env)).get(person);
+  if (!courses) throw new Refusal(401, 'Please sign in again.');
+  return { person, courses };
 }
 
 // Signing uses the API key and the password together, so changing either one
 // signs everybody out. The key cannot be worked out from a signature.
+let signer = { source: '', key: null };
 async function hmac(env, text) {
-  const key = await crypto.subtle.importKey('raw', enc.encode(JSON.stringify([env.PSU_API_KEY, env.CLASS_PASSWORD])),
-    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(text)));
+  const source = JSON.stringify([env.PSU_API_KEY, env.CLASS_PASSWORD]);
+  if (signer.source !== source) {
+    signer = { source, key: await crypto.subtle.importKey('raw', enc.encode(source),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) };
+  }
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', signer.key, enc.encode(text)));
   return [...sig].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 

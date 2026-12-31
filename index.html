@@ -31,11 +31,14 @@ MathJax = {
     <div class="gate-logo" aria-hidden="true"></div>
     <div class="gate-title">TYCHO</div>
     <div class="gate-sub">AERSP 450 · Orbit &amp; Attitude Dynamics · Penn State</div>
-    <input type="password" id="gate-input" placeholder="Course access code" autocomplete="off"
+    <input type="text" id="gate-id" placeholder="Your access ID" aria-label="Your access ID" autocomplete="off"
+           autocapitalize="none" autocorrect="off" spellcheck="false"
+           onkeydown="if(event.key==='Enter')document.getElementById('gate-input').focus()">
+    <input type="password" id="gate-input" placeholder="Class password" aria-label="Class password" autocomplete="off"
            onkeydown="if(event.key==='Enter')checkGate()">
-    <button class="gate-btn" onclick="checkGate()">Enter</button>
+    <button class="gate-btn" onclick="checkGate()">Sign in</button>
     <div class="gate-err" id="gate-err"></div>
-    <div class="gate-hint">The access code is on the course Canvas page.</div>
+    <div class="gate-hint">Your instructor gives you the ID and password. TYCHO saves a log of each study session, without your name or ID.</div>
   </div>
 </div>
 
@@ -43,14 +46,16 @@ MathJax = {
 <div id="consent" class="consent hidden">
   <div class="consent-card">
     <div class="consent-logo" aria-hidden="true"></div>
-    <div class="consent-title">Heads up</div>
+    <div class="consent-title">Before you start</div>
     <div class="consent-body">
-      To help improve this tool, TYCHO collects an <b>anonymous log of your study session</b> —
-      your chat with TYCHO, the study modes and tools you use, and your quiz and flashcard activity.
+      TYCHO <b>saves a log of every study session</b>: what you and TYCHO write, the study tools you use,
+      and your quiz and flashcard activity.
     </div>
     <ul class="consent-list">
-      <li><b>No personal information is included</b> — not your name, email, login, PSU ID, or API key.</li>
-      <li>The log is used by the course instructor to improve TYCHO and understand how students learn with it.</li>
+      <li>Your instructor uses the logs to improve TYCHO and to see where students get stuck.</li>
+      <li><b>Your name and access ID are not added to the log.</b> Your ID is only used to check that you may sign in and to limit daily use.</li>
+      <li>The log includes whatever you type, so leave out names, ID numbers and anything private.</li>
+      <li>Your messages are answered by Penn State’s AI service.</li>
     </ul>
     <div class="consent-actions">
       <button class="consent-btn primary" onclick="resolveConsent()">Got it — continue</button>
@@ -312,12 +317,11 @@ const PROVIDERS = {
   }
 };
 
-// ══════════════════ ANONYMOUS SESSION SUBMISSION (opt-in) ══════════════════
-// Paste your submission URL between the quotes to turn this on (Power Automate or
-// Google Apps Script). While it is empty, the notice is skipped and nothing is
-// submitted — the app behaves exactly as before. See the setup guide for steps.
-const SUBMISSION_ENDPOINT = 'https://default7cf48d453ddb4389a9c1c115526eb5.2e.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/5cefef9feccd43a099777fde8a585c9c/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=Y_I52DFfx7UuYcYT6oL6L4NLIN3CzOA-vPpHC7RBh5E';
-const NOTICE_VERSION = '2026.08-notice-1';
+// ══════════════════ SESSION LOGS ══════════════════
+// Logs go through the relay, which holds the storage address (LOG_URL in relay/README.md).
+// Never put that address in this file: anyone could read it and send made-up logs.
+const SUBMISSION_ENDPOINT = RELAY_ON ? RELAY_URL + '/log' : '';
+const NOTICE_VERSION = '2026.12-notice-2';
 let collectionConsent = false;      // true once the student acknowledges the notice this session
 let consentElapsedMs = null;
 
@@ -357,7 +361,10 @@ const logSessionId = makeSessionId();
 const logSessionStarted = performance.now();
 let logSequence = 0;
 
-let relayToken = RELAY_ON ? readRelayToken() : '';
+let courseId = 'aersp450';    // must match an ACCESS_ list in the relay
+let relayToken = '';
+let relayCourses = [];        // the courses this person may use
+if (RELAY_ON) restoreSignIn();
 
 // With the relay on, students never deal with keys, providers or models. The relay is the only
 // choice, and a key left over from an earlier version is forgotten.
@@ -370,18 +377,38 @@ if (RELAY_ON) {
 }
 if (!PROVIDERS[provider]) { provider = 'groq'; customModel = ''; }
 
-function readRelayToken() {
+// A sign-in lasts for this tab only, and ends when the tab is closed.
+function restoreSignIn() {
+  localStorage.removeItem('tycho_relay');   // left by an earlier version
   try {
-    const saved = JSON.parse(localStorage.getItem('tycho_relay') || 'null');
-    return saved && saved.url === RELAY_URL && saved.expires > Date.now() ? saved.token : '';
-  } catch (e) { return ''; }
+    const saved = JSON.parse(sessionStorage.getItem('tycho_sign_in') || 'null');
+    if (saved && saved.url === RELAY_URL && saved.expires > Date.now()) {
+      relayToken = saved.token;
+      relayCourses = saved.courses;
+    }
+  } catch (e) {}
+}
+// Fetches a private course file, such as relayCourseFile('spcv', 'question_bank.json').
+async function relayCourseFile(course, name) {
+  const res = await fetch(RELAY_URL + '/file', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${relayToken}` },
+    body: JSON.stringify({ course, name })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error?.message || `The course file could not be loaded (${res.status}).`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 }
 function usingRelay() { return !!PROVIDERS[provider].relay; }
 function providerReady() { return usingRelay() ? !!relayToken : !!apiKey; }
 function showGate(message) {
   document.getElementById('gate').classList.remove('hidden');
   document.getElementById('gate-err').textContent = message || '';
-  document.getElementById('gate-input').focus();
+  document.getElementById('gate-id').focus();
 }
 
 function makeSessionId() {
@@ -838,40 +865,45 @@ Remember: a student who can solve the next problem alone is the only measure of 
 const KEY_MASK = '••••••••••••••••••••';
 
 // ══════════════════ COURSE ACCESS GATE ══════════════════
-// The relay checks the class password, so nothing about it is stored in this file.
+// The relay checks the ID and class password, so nothing about them is stored in this file.
 // While there is no relay, no password opens the page. That closed state is a notice, not
 // real protection: the files of a static site can always be downloaded.
 function checkGate() {
-  if (RELAY_ON) relayLogin(document.getElementById('gate-input').value.trim());
+  if (RELAY_ON) relayLogin(document.getElementById('gate-id').value.trim(), document.getElementById('gate-input').value.trim());
 }
 
 function showClosed() {
   document.getElementById('gate').classList.remove('hidden');
+  document.getElementById('gate-id').style.display = 'none';
   document.getElementById('gate-input').style.display = 'none';
   document.querySelector('.gate-btn').style.display = 'none';
   document.querySelector('.gate-hint').textContent =
     'TYCHO is closed while it is being updated. Your instructor will announce when it reopens.';
 }
 
-async function relayLogin(password) {
+async function relayLogin(id, password) {
   const err = document.getElementById('gate-err');
   const btn = document.querySelector('.gate-btn');
-  if (!password || btn.disabled) return;
+  if (btn.disabled) return;
+  if (!id || !password) { err.textContent = 'Enter both your access ID and the class password.'; return; }
   btn.disabled = true;
   err.textContent = 'Checking…';
   try {
     const res = await fetch(RELAY_URL + '/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password })
+      body: JSON.stringify({ id, password })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.token) {
-      err.textContent = data.error?.message || 'TYCHO could not check the password. Please try again.';
+      err.textContent = data.error?.message || 'TYCHO could not sign you in. Please try again.';
       return;
     }
     relayToken = data.token;
-    localStorage.setItem('tycho_relay', JSON.stringify({ url: RELAY_URL, token: data.token, expires: data.expires }));
+    relayCourses = data.courses || [];
+    sessionStorage.setItem('tycho_sign_in', JSON.stringify({ url: RELAY_URL, token: relayToken, expires: data.expires, courses: relayCourses }));
+    document.getElementById('gate-id').value = '';
+    flushPendingSubmission();
     err.textContent = '';
     document.getElementById('gate').classList.add('hidden');
     if (!collectionConsent) showConsent();
@@ -886,7 +918,6 @@ async function relayLogin(password) {
 window.onload = () => {
   localStorage.removeItem('tycho_access');   // left by the old access code
   if (!RELAY_ON) {
-    flushPendingSubmission();   // still deliver a log saved before the site closed
     showClosed();
     return;
   }
@@ -1326,7 +1357,7 @@ async function sendMessage() {
 
   if (!providerReady()) {
     logEvent('chat_send_blocked', { reason: 'provider_not_configured', mode: getMode() });
-    if (usingRelay()) { showGate('Please enter the class password.'); return; }
+    if (usingRelay()) { showGate('Please sign in.'); return; }
     document.getElementById('api-panel').classList.remove('hidden');
     document.getElementById('warn-bar').classList.remove('hidden');
     return;
@@ -1558,7 +1589,7 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${relay ? relayToken : apiKey}`
     },
-    body: JSON.stringify(relay ? { messages } : {
+    body: JSON.stringify(relay ? { course: courseId, messages } : {
       model: modelName,
       messages,
       ...requestLimits(baseUrl, modelName, messages)
@@ -1569,8 +1600,8 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
     const err = await res.json().catch(() => ({}));
     if (relay && res.status === 401) {   // password changed, or the sign-in expired
       relayToken = '';
-      localStorage.removeItem('tycho_relay');
-      showGate('Please enter the class password again.');
+      sessionStorage.removeItem('tycho_sign_in');
+      showGate('Please sign in again.');
     }
     throw new TychoTutor.ReplyError(err.error?.message || `The AI service answered with error ${res.status}.`, res.status);
   }
@@ -1938,11 +1969,11 @@ function exportSessionLog() {
   downloadFile(`tycho_experience_${logSessionId.slice(0, 8)}.json`, JSON.stringify(log, null, 2), 'application/json');
 }
 
-// ══════════════════ ANONYMOUS SUBMISSION (only when the student consented) ══════════════════
+// ══════════════════ SENDING THE LOG (only after the notice is acknowledged) ══════════════════
 const PENDING_KEY = 'tycho_pending_submission';
 
 function submissionPayload() {
-  const log = buildSessionLog('anonymous session log, disclosed to students by notice and used by the instructor to improve the tool');
+  const log = buildSessionLog('session log without name or access ID, disclosed to students by notice and used by the instructor to improve the tool');
   log.collection = {
     basis: 'notice',
     scope: 'single session',
@@ -1952,38 +1983,43 @@ function submissionPayload() {
   return JSON.stringify(log);
 }
 
-// Fired as the page is closing/backgrounding. sendBeacon is built for exactly this
-// moment; text/plain avoids a CORS preflight that beacons and Apps Script can't do.
-// A copy is stashed locally so a missed beacon is retried on the next visit.
-function beaconSubmit() {
+// text/plain avoids a CORS preflight, which a closing page has no time for. Browsers refuse
+// keepalive bodies over 64 KB, so a longer log is sent normally and may be cut off by closing.
+function sendLog(payload) {
+  const body = JSON.stringify({ token: relayToken, log: JSON.parse(payload) });
+  return fetch(SUBMISSION_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body,
+    keepalive: new Blob([body]).size < 60000
+  });
+}
+
+// Fired as the page is closing or going to the background. A copy is stashed locally,
+// so a log that did not arrive is sent again at the next sign-in on this browser.
+function submitLog() {
   if (!collectionConsent || !SUBMISSION_ENDPOINT) return;
   let payload;
   try { payload = submissionPayload(); } catch (e) { return; }
   try { localStorage.setItem(PENDING_KEY, payload); } catch (e) {}
-  try {
-    const blob = new Blob([payload], { type: 'text/plain;charset=utf-8' });
-    navigator.sendBeacon(SUBMISSION_ENDPOINT, blob);
-  } catch (e) {}
+  if (relayToken) sendLog(payload).catch(() => {});
 }
 
-// On load, retry any log from a PREVIOUS session whose beacon may not have arrived.
-// The receiver de-duplicates by session id, so a double-send is harmless.
+// Sends a log left by a PREVIOUS session. The receiver de-duplicates by session id,
+// so a double send is harmless.
 function flushPendingSubmission() {
-  if (!SUBMISSION_ENDPOINT) return;
+  if (!SUBMISSION_ENDPOINT || !relayToken) return;
   let pending;
-  try { pending = localStorage.getItem(PENDING_KEY); } catch (e) { return; }
-  if (!pending) return;
   try {
-    if (JSON.parse(pending)?.session?.id === logSessionId) return; // current session — leave it for beaconSubmit
-  } catch (e) {}
-  fetch(SUBMISSION_ENDPOINT, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: pending,
-    keepalive: true
-  }).then(() => { try { localStorage.removeItem(PENDING_KEY); } catch (e) {} })
-    .catch(() => {});
+    pending = localStorage.getItem(PENDING_KEY);
+    if (!pending || JSON.parse(pending)?.session?.id === logSessionId) return;
+  } catch (e) { return; }
+  sendLog(pending).then(res => {
+    // Keep it unless it was saved, or can never be accepted. A newer log may have replaced it.
+    if ((res.ok || res.status === 400 || res.status === 413) && localStorage.getItem(PENDING_KEY) === pending) {
+      localStorage.removeItem(PENDING_KEY);
+    }
+  }).catch(() => {});
 }
 
 // Data-collection notice handlers
@@ -2001,9 +2037,9 @@ function resolveConsent() {
   document.getElementById('msg-input')?.focus();
 }
 
-window.addEventListener('pagehide', beaconSubmit);
+window.addEventListener('pagehide', submitLog);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') beaconSubmit();
+  if (document.visibilityState === 'hidden') submitLog();
 });
 
 // ══════════════════ STUDY TOOLS ══════════════════
@@ -2302,7 +2338,7 @@ async function withRetries(request, onRetry) {
 
 function requireKey() {
   if (!providerReady()) {
-    if (usingRelay()) { showGate('Please enter the class password.'); return false; }
+    if (usingRelay()) { showGate('Please sign in.'); return false; }
     document.getElementById('study-content').insertAdjacentHTML('afterbegin',
       '<div class="study-note">This tool uses your AI provider — set your API key first (button in the top right).</div>');
     return false;

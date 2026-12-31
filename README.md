@@ -9,7 +9,7 @@ TYCHO is designed to help students reason through orbital mechanics and attitude
 ## Quick Start
 
 1. Open the TYCHO course link posted on Canvas.
-2. Enter the course access code from Canvas if prompted.
+2. Sign in with your access ID and the class password from your instructor.
 3. Choose a learning mode.
 4. For AI chat or newly generated study materials, open **API Key**, select a provider, enter a key, and click **Save & Test**.
 5. Ask a question, paste a problem, or open **Study**.
@@ -134,7 +134,7 @@ TYCHO keeps recent conversation turns in active context and creates compact cont
 
 ## Privacy and API-Key Handling
 
-**When the course relay is turned on** (`RELAY_URL` in `index.html`; see [relay/README.md](relay/README.md)), students need only the class password. Messages and textbook excerpts then travel through the course's Cloudflare relay to Penn State's AI service. The relay does not save them. Students do not enter a key or choose a provider or model, so the parts of this guide about API keys and providers do not apply.
+**When the course relay is turned on** (`RELAY_URL` in `index.html`; see [relay/README.md](relay/README.md)), students sign in with an access ID and the class password, and TYCHO saves a log of each session for the instructor, without the student's name or ID. Messages and textbook excerpts then travel through the course's Cloudflare relay to Penn State's AI service. The relay does not save them. Students do not enter a key or choose a provider or model, so the parts of this guide about API keys and providers do not apply.
 
 - The API key is stored for the current browser tab/session, not permanently by TYCHO.
 - The selected provider and model may remain saved in the browser, but the API key is kept separately.
