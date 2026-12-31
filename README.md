@@ -12,7 +12,7 @@ TYCHO is designed to help students reason through orbital mechanics and attitude
 2. Enter the course access code from Canvas if prompted.
 3. Choose a learning mode.
 4. For AI chat or newly generated study materials, open **API Key**, select a provider, enter a key, and click **Save & Test**.
-5. Ask a question, paste a problem, or open **Study Tools**.
+5. Ask a question, paste a problem, or open **Study**.
 
 TYCHO itself does not require a separate account. A provider account and API key are normally required for AI chat and live generation. Curated flashcards and quizzes can be used without an API key.
 
@@ -28,7 +28,7 @@ TYCHO is designed not to provide final answers to graded problems or complete wo
 
 ## Study Tools
 
-Open the **Study Tools** tab to use:
+Open the **Study** tab to use:
 
 - **Curated flashcards:** instructor-provided cards that work without an API key.
 - **Curated quizzes:** textbook-grounded practice questions that work without an API key.
@@ -53,6 +53,16 @@ The syllabus is used as a **soft relevance guide**, not an exhaustive allowlist.
 Being supported by a textbook does **not** mean a topic will appear on an exam. Use the syllabus, Canvas announcements, and instructor guidance to determine assessment priorities.
 
 For content questions, TYCHO is intended to remain within the supplied Kluever and Schaub & Junkins material. If it cannot find reliable textbook support, it should say so rather than filling the gap with unrelated outside material.
+
+Section numbers in a reply are checked against the sections retrieved for that reply, and any other section number is removed. When a student names a textbook problem ("Problem 7.3"), TYCHO looks up its printed statement. A few statements are missing from the textbook file, and TYCHO then asks the student to paste the problem.
+
+Short answers and follow-ups in a conversation are never turned away. Only an opening message that matches nothing in the textbooks gets a local "off-topic" reply.
+
+TYCHO checks a student's numbers with a private calculator before it judges them. A checked reply uses two or three AI requests instead of one, which counts toward the relay's limits.
+
+If the AI service has a short fault, TYCHO tries again by itself. If that fails too, the message stays in the box with a **Try again** button.
+
+These helpers are in `tycho-tutor.js`, which must be deployed beside `index.html`.
 
 ## Connecting an AI Provider
 
@@ -193,3 +203,10 @@ If TYCHO gives incorrect guidance, cites an irrelevant section, goes outside the
 ---
 
 *Tycho Brahe's meticulous naked-eye observations gave Johannes Kepler the data needed to derive the laws of planetary motion that underpin much of orbital mechanics.*
+
+## Interface Files
+
+TYCHO has no build step. The look lives in two files that must be uploaded beside `index.html`:
+
+- `tycho.css`: every style. Colours, glass and spacing are variables at the top of the file.
+- `tycho-sky.svg`: the backdrop, showing Earth's limb and a Hohmann transfer.
