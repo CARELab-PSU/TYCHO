@@ -171,6 +171,89 @@ const TychoTutor = (() => {
     return String(reply || "").replace(CALC_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
   }
 
+  // ══════════════════ CHECKING A STUDENT'S NUMBERS ══════════════════
+  // Asked to use the calculator when it needs to, a model may judge a number by eye and tell a
+  // student that a right answer is wrong. So the page decides: a message that states a result gets
+  // its own request, whose only job is to set up the calculation, before the reply is written.
+  const CHECK_PROMPT = `You set up calculations that check a student's work in an aerospace engineering course. You never talk to the student.
+
+Look at the student's LATEST message. If it states numerical results that the student worked out, recompute each of them yourself, starting from the data given in the problem. If it compares options (better, cheaper, faster), compute both options.
+
+Reply with ONLY lines that start with CALC: and nothing else. Example of the format:
+CALC: mu=398600; RE=6378; r=RE+500; v_circular=sqrt(mu/r); period_min=2*pi*sqrt(r^3/mu)/60
+
+Rules:
+- Start from the given data, not from the student's own results. Use an earlier result of the student only when the given data are not in the conversation.
+- Never copy the number you are checking into the calculation.
+- Choose the method the problem calls for. Think about which orbit, radius, frame, sign and unit applies before you write.
+- Give each result a descriptive name, in the unit the student used.
+- In orbit problems, unless the problem says otherwise: Earth mu=398600 km^3/s^2 and radius 6378 km. An altitude is not a radius.
+- One assignment per step, separated by semicolons. Plain numbers and * / ^ ( ). Write every multiplication sign. No LaTeX, no comments, no units.
+- Available: sqrt, exp, ln, log10, abs, min, max, mod; sin, cos, tan, asin, acos, atan, atan2 in radians; sind, cosd, tand, asind, acosd, atand, atan2d in degrees; sinh, cosh, tanh, asinh, acosh, atanh; vectors [1,2,3] with dot, cross, norm, unit; matrices [[1,0],[0,1]] with *, transpose, det, trace; kepler(M,e) gives the anomaly in radians.
+
+If the student states no result of their own (for example, they only paste a problem or repeat given data), or the conversation does not hold the data needed, reply with exactly: NONE`;
+
+  // Numbers that could be results: not exponents, subscripts, list numbers, or problem and section numbers.
+  function statedNumbers(text) {
+    const cleaned = tidyMath(String(text || ""))
+      .replace(/\b(?:problems?|prob|questions?|exercises?|examples?|sections?|sec|chapters?|ch|figures?|fig|eqs?|equations?|parts?|steps?|hw|homework|pages?|p)\b\.?\s*#?\(?\d+(?:\.\d+)*\)?/gi, " ")
+      .replace(/\u00a7\s*[\d.]+/g, " ")
+      .replace(/^\s*\d+[.)]\s+/gm, " ")
+      .replace(/\\times/g, "*").replace(/(\d)\s*[x*]\s*10\s*\^\s*\{?\(?([+-]?\d+)\)?\}?/gi, "$1e$2")
+      .replace(/\^\s*\{?\(?[+-]?\d+(?:\/\d+)?\)?\}?/g, " ")
+      .replace(/(^|[^\d.])[A-Za-z_]+_?\{?\d+\}?/g, "$1 ");
+    return [...cleaned.matchAll(/(?<![\w.])-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi)]
+      .map(match => ({ text: match[0], value: Number(match[0]) })).filter(entry => Number.isFinite(entry.value));
+  }
+
+  function needsNumberCheck(text, earlierStudentText) {
+    if (statedNumbers(text).length) return true;
+    return /\b(?:better|cheaper|cheapest|lower|higher|larger|smaller|faster|slower|best|wins?)\b/i.test(String(text || "")) &&
+      statedNumbers(earlierStudentText).length > 0;
+  }
+
+  // Compared in code, so no model has to judge whether two numbers agree.
+  function compareNumbers(text, results) {
+    const computed = results.filter(result => result.ok).flatMap(result => {
+      const [, name, right] = /^([^=\s]+)\s*=\s*(.*)$/.exec(result.line) || [null, result.line, ""];
+      return [result.value].flat(2).map(value => ({ name, value, given: /^-?[\d.]+(?:e[+-]?\d+)?$/i.test(right) }));
+    });
+    const inputs = new Set(results.flatMap(result => statedNumbers(result.line).map(entry => entry.value)));
+    const scales = [[1, ""], [1000, " in units 1000 times smaller"], [0.001, " in units 1000 times larger"],
+      [1 / DEG, " in degrees"], [DEG, " in radians"]];
+    return statedNumbers(text).map(entry => {
+      for (const [scale, note] of scales) {
+        for (const item of computed) {
+          const target = item.value * scale;
+          const size = Math.abs(target);
+          const decimals = (/\.(\d+)/.exec(entry.text)?.[1] || "").length;
+          const rounding = /e/i.test(entry.text) ? 0 : Math.min(0.51 * 10 ** -decimals, size * 0.05);
+          // Unit changes need a closer match, because more scales mean more chance matches.
+          const tolerance = scale === 1 ? Math.max(size * 0.01, rounding) : size * 0.002;
+          if (Math.abs(entry.value - target) <= tolerance) return { ...entry, status: item.given ? "given" : "agrees", name: item.name, note };
+        }
+      }
+      return { ...entry, status: inputs.has(entry.value) ? "given" : "unmatched", name: "", note: "" };
+    });
+  }
+
+  // What the reply writer is told. Empty when nothing could be worked out.
+  function checkReport(text, results) {
+    if (!results.some(result => result.ok)) return "";
+    const compared = compareNumbers(text, results);
+    const agrees = compared.filter(entry => entry.status === "agrees");
+    const unmatched = compared.filter(entry => entry.status === "unmatched");
+    return "[PRIVATE CHECK OF THE STUDENT'S NUMBERS, not written by the student]\n" +
+      results.map(result => result.text).join("\n") + "\n" +
+      (agrees.length ? `AGREES: ${agrees.map(entry => `the student's ${entry.text} is ${entry.name}${entry.note}`).join("; ")}.\n` : "") +
+      (unmatched.length ? `No calculated value matches: ${unmatched.map(entry => entry.text).join(", ")}.\n` : "") +
+      "How to use this:\n" +
+      "- A number that agrees is RIGHT, provided the name is the quantity the student means. Say so in your first sentence, and do not ask the student to recheck, re-derive or justify it.\n" +
+      "- A number with no match may be given data, the result of another valid method, or a mistake. Call it wrong only if the calculation covers that same quantity and you can name the mistake. Otherwise ask how they got it, without hinting that it is wrong.\n" +
+      "- When you compare options, rely on these values and not on your impression.\n" +
+      "- Do not mention this check, and do not reveal any calculated value the student has not already stated.";
+  }
+
   // ══════════════════ CITATIONS ══════════════════
   // Keeps a section number only when that section was retrieved for this reply, or the student
   // named it. A number that fails is taken out rather than left to send a student to the wrong page.
@@ -297,6 +380,7 @@ const TychoTutor = (() => {
 
   return {
     useCourse, calculate, calculatorRequest, withoutCalculatorLines, checkCitations,
+    CHECK_PROMPT, needsNumberCheck, compareNumbers, checkReport,
     judgeMessage, ReplyError, retryDelay, failureMessage
   };
 })();

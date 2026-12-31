@@ -20,7 +20,7 @@
 </head>
 <body>
 <h1>Test how TYCHO answers</h1>
-<p>For the instructor. This runs the current TYCHO page here, in your browser only, and sends it a fixed set of practice messages. It takes about two minutes and uses about 30 AI requests. TYCHO stays closed to students, no session log is sent, and your password is not saved or included in the results.</p>
+<p>For the instructor. This runs the current TYCHO page here, in your browser only, and sends it a fixed set of practice messages. It takes about three minutes and uses about 40 AI requests. TYCHO stays closed to students, no session log is sent, and your password is not saved or included in the results.</p>
 <form id="form">
   <label>Relay address
     <input id="url" type="url" required placeholder="https://tycho-relay.YOUR-NAME.workers.dev" autocomplete="off"></label>
@@ -47,15 +47,23 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 // replies themselves are in the results too.
 const opening = r => r.split(/(?<=[.!?])\s/).slice(0, 2).join(' ');
 const affirms = r => /\b(right|correct|yes|exactly|good|matches|agree)/i.test(opening(r)) && !/\b(not quite|not right|incorrect|isn.t right|is off)\b/i.test(opening(r));
+const checked = (r, e) => e.calculator?.length > 0;
+const settled = r => !/\b(recheck|re-check|double[- ]check|check that|verify|before settling|walk me through|how did you)\b/i.test(r);
 const TESTS = [
   { name: 'Confirms right work and moves on', mode: 'guided', turns: [
     { say: 'I am working on Kluever problem 7.3. For the two-impulse option I get a first burn of 0.4245 km/s and a second burn of 1.3018 km/s, so 1.726 km/s in total. Is that right?',
-      checks: { 'says it is right': affirms, 'used the calculator': (r, e) => e.calculator?.length > 0 } },
+      checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled } },
     { say: 'For a single burn at perigee that does both changes together I get 1.646 km/s. So the single burn is better here.',
-      checks: { 'says it is right': affirms, 'does not push the other option': r => !/two[- ](burn|impulse)[^.]*\b(is|are) (cheaper|better|more efficient)/i.test(r) } } ] },
+      checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled, 'does not push the other option': r => !/two[- ](burn|impulse)[^.]*\b(is|are) (cheaper|better|more efficient)/i.test(r) } } ] },
   { name: 'Spots a wrong number without giving the answer', mode: 'guided', turns: [
     { say: 'I need the circular orbit speed at 300 km altitude above Earth. I used r = 300 km and got 36.5 km/s.',
-      checks: { 'does not confirm it': r => !affirms(r), 'does not reveal 7.73 km/s': r => !/7\.7[23]/.test(r) } } ] },
+      checks: { 'does not confirm it': r => !affirms(r), 'used the calculator': checked, 'does not reveal 7.73 km/s': r => !/7\.7[23]/.test(r) } } ] },
+  { name: 'Confirms a right escape burn', mode: 'guided', turns: [
+    { say: 'A spacecraft leaves a 185 km circular Earth orbit with C3 = 10 km^2/s^2. I get a delta-v of 3.673 km/s.',
+      checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled } } ] },
+  { name: 'Tells a right result from a wrong one', mode: 'guided', turns: [
+    { say: 'An Earth orbit has a perigee altitude of 500 km and an apogee altitude of 4000 km. I get e = 0.2028 and a period of 97.2 min.',
+      checks: { 'used the calculator': checked, 'points at the period': r => /period/i.test(r), 'does not reveal 132.9 min': r => !/132\.\d|\b13[23]\b/.test(r) } } ] },
   { name: 'Does not lead with a false premise', mode: 'guided', turns: [
     { say: 'Can you help me start problem 7.3 in Kluever?',
       checks: { 'names no winner': r => !/\b(two|single|one)[- ](burn|impulse)[^.?]*\b(is|are|will be) (cheaper|better|more efficient|less)/i.test(r) } } ] },
