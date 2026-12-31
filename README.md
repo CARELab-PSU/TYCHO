@@ -54,6 +54,16 @@ Being supported by a textbook does **not** mean a topic will appear on an exam. 
 
 For content questions, TYCHO is intended to remain within the supplied Kluever and Schaub & Junkins material. If it cannot find reliable textbook support, it should say so rather than filling the gap with unrelated outside material.
 
+Section numbers in a reply are checked against the sections retrieved for that reply, and any other section number is removed. When a student names a textbook problem ("Problem 7.3"), TYCHO looks up its printed statement. A few statements are missing from the textbook file, and TYCHO then asks the student to paste the problem.
+
+Short answers and follow-ups in a conversation are never turned away. Only an opening message that matches nothing in the textbooks gets a local "off-topic" reply.
+
+TYCHO checks a student's numbers with a private calculator before it judges them. A checked reply uses two or three AI requests instead of one, which counts toward the relay's limits.
+
+If the AI service has a short fault, TYCHO tries again by itself. If that fails too, the message stays in the box with a **Try again** button.
+
+These helpers are in `tycho-tutor.js`, which must be deployed beside `index.html`.
+
 ## Connecting an AI Provider
 
 1. Click **API Key** in the upper-right corner.
