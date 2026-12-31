@@ -1218,7 +1218,8 @@ MathJax = {
 <script>
 // ── Provider registry — edit here as models change ──
 // Address of the TYCHO relay (relay/README.md), e.g. 'https://tycho-relay.NAME.workers.dev'.
-// While this is empty, TYCHO works as before: students use their own keys.
+// While this is empty, TYCHO is closed to everyone. Filling it in reopens the site with the
+// class password that is set in the relay.
 // The address is not a secret. Never put an API key or the class password in this file.
 const RELAY_URL = '';
 const RELAY_ON = RELAY_URL !== '';
@@ -1783,25 +1784,19 @@ Remember: a student who can solve the next problem alone is the only measure of 
 const KEY_MASK = '••••••••••••••••••••';
 
 // ══════════════════ COURSE ACCESS GATE ══════════════════
-// Without the relay this is a deterrent, not security: a client-side check on a static site.
-// With the relay, the relay checks the password and GATE_HASH is unused.
-const GATE_HASH = '286a46e';
-function gateHash(s) {
-  let h = 5381;
-  for (const c of s) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0;
-  return h.toString(16);
+// The relay checks the class password, so nothing about it is stored in this file.
+// While there is no relay, no password opens the page. That closed state is a notice, not
+// real protection: the files of a static site can always be downloaded.
+function checkGate() {
+  if (RELAY_ON) relayLogin(document.getElementById('gate-input').value.trim());
 }
-async function checkGate() {
-  const v = document.getElementById('gate-input').value.trim();
-  if (RELAY_ON) return relayLogin(v);
-  if (gateHash(v) === GATE_HASH) {
-    localStorage.setItem('tycho_access', GATE_HASH);
-    document.getElementById('gate').classList.add('hidden');
-    showConsent();   // ask for collection consent right after the student enters
-  } else {
-    document.getElementById('gate-err').textContent = 'Incorrect code — check the course Canvas page.';
-    document.getElementById('gate-input').value = '';
-  }
+
+function showClosed() {
+  document.getElementById('gate').classList.remove('hidden');
+  document.getElementById('gate-input').style.display = 'none';
+  document.querySelector('.gate-btn').style.display = 'none';
+  document.querySelector('.gate-hint').textContent =
+    'TYCHO is closed while it is being updated. Your instructor will announce when it reopens.';
 }
 
 async function relayLogin(password) {
@@ -1836,8 +1831,14 @@ async function relayLogin(password) {
 }
 
 window.onload = () => {
+  localStorage.removeItem('tycho_access');   // left by the old access code
+  if (!RELAY_ON) {
+    flushPendingSubmission();   // still deliver a log saved before the site closed
+    showClosed();
+    return;
+  }
   // Access gate
-  if (RELAY_ON ? !relayToken : localStorage.getItem('tycho_access') !== GATE_HASH) {
+  if (!relayToken) {
     showGate();
   } else {
     showConsent();   // gate already cleared this browser → ask for consent now
