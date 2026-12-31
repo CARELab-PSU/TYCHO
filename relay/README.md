@@ -47,7 +47,9 @@ Add any of these as a plain **Text** variable to override the default in `worker
 |---|---|---|
 | `GATEWAY_URL` | `…azure-api.net/openai/v1/chat/completions` | Full request address |
 | `KEY_HEADER` | `api-key` | Header that carries the key |
-| `MODEL` | `gpt-6-luna` | Model or deployment name |
+| `MODEL` | `gpt-6-luna` | Main model or deployment name |
+| `BACKUP_MODEL` | `claude-haiku-5-5` | Answers when the main model fails; `none` turns it off |
+| `BACKUP_URL` | `…azure-api.net/anthropic/v1/messages` | Request address for the backup |
 | `REASONING_EFFORT` | `low` | `omit` for models that do not reason |
 | `MAX_OUTPUT_TOKENS` | `4096` | Longest answer, including hidden reasoning |
 | `ALLOWED_ORIGINS` | `https://carelab-psu.github.io` | Sites allowed to call the relay, comma-separated |
@@ -64,4 +66,4 @@ Days reset at midnight UTC.
 - **Change the password:** edit `CLASS_PASSWORD` in Cloudflare and deploy. Nothing on GitHub changes.
 - **Replace the key:** edit `PSU_API_KEY` the same way. Students will need to enter the password again.
 - **Turn it off quickly:** set `CLASS_DAILY_LIMIT` to `0`.
-- **Something fails:** the Worker's **Logs** show the gateway's status code. 401 means the key or `KEY_HEADER` is wrong; 404 means `GATEWAY_URL` or `MODEL` is wrong.
+- **Something fails:** the Worker's **Logs** show the gateway's status code for each model. 401 means the key or `KEY_HEADER` is wrong; 404 means `GATEWAY_URL` or `MODEL` is wrong.
