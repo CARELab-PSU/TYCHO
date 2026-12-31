@@ -17,14 +17,14 @@
   --good: #a5e8c4;
   --bad: #ffc0b8;
 
-  --glass: rgba(20, 45, 95, .46);
-  --glass-strong: rgba(14, 33, 74, .93);
+  --glass: linear-gradient(165deg, rgba(190, 218, 255, .26), rgba(150, 190, 245, .1) 55%, rgba(150, 190, 245, .15)), rgba(16, 40, 90, .42);
+  --glass-strong: rgba(17, 40, 88, .95);
   --card: rgba(13, 32, 72, .72);
   --fill: rgba(255, 255, 255, .08);
   --fill-hover: rgba(255, 255, 255, .15);
-  --line: rgba(255, 255, 255, .16);
+  --line: rgba(255, 255, 255, .2);
   --line-strong: rgba(255, 255, 255, .3);
-  --sheen: inset 0 1px 0 rgba(255, 255, 255, .24);
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, .34);
   --shadow: 0 18px 50px rgba(3, 10, 30, .38);
   --blur: blur(26px) saturate(165%);
 
@@ -107,7 +107,7 @@ body {
   inset: 0;
   z-index: -1;
   border-radius: 30px;
-  background: var(--glass);
+  background: linear-gradient(165deg, rgba(190, 218, 255, .2), rgba(150, 190, 245, .1)), rgba(12, 32, 76, .62);
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
   border: 1px solid var(--line);
@@ -258,7 +258,7 @@ body {
 select option { color: #0b1a33; background: #fff; }
 
 /* ── Buttons ── */
-.gate-btn, .consent-btn.primary, .study-tool-btn, #save-key-btn {
+.gate-btn, .consent-btn.primary, #save-key-btn {
   min-height: 48px;
   padding: 0 22px;
   border: 0;
@@ -269,7 +269,7 @@ select option { color: #0b1a33; background: #fff; }
   font-weight: 600;
   transition: background .2s, transform .15s;
 }
-.gate-btn:hover, .consent-btn.primary:hover, .study-tool-btn:hover, #save-key-btn:hover { background: var(--accent); }
+.gate-btn:hover, .consent-btn.primary:hover, #save-key-btn:hover { background: var(--accent); }
 .gate-btn:active, .consent-btn:active, .study-tool-btn:active, #send-btn:active { transform: scale(.97); }
 
 /* ── Scrolling panes run the full height, under the header and message box ── */
@@ -282,12 +282,21 @@ select option { color: #0b1a33; background: #fff; }
   flex-direction: column;
   padding: calc(var(--dock-top) + 28px) var(--gutter) calc(var(--dock-bottom) + 24px);
   scroll-padding: calc(var(--dock-top) + 20px) 0 calc(var(--dock-bottom) + 20px);
+  /* Content dissolves as it passes under the header and message box. */
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--dock-top), #000 calc(100% - var(--dock-bottom)), transparent calc(100% - var(--fade-end)));
+  mask-image: linear-gradient(transparent, #000 var(--dock-top), #000 calc(100% - var(--dock-bottom)), transparent calc(100% - var(--fade-end)));
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, .28) transparent;
 }
-#chat-area { gap: 22px; scroll-behavior: smooth; }
+#chat-area { --fade-end: 60px; gap: 22px; scroll-behavior: smooth; }
 #chat-area > *, #study-area > * { flex-shrink: 0; }
 #chat-area.hidden, #study-area.hidden { display: none; }
+
+/* A masked parent stops the welcome card from blurring the sky, so there is no fade until the
+   conversation starts. Short screens keep it, because the card reaches the message box there. */
+@media (min-height: 760px) {
+  #chat-area:has(#welcome) { -webkit-mask-image: none; mask-image: none; }
+}
 
 /* ── Welcome ── */
 #welcome {
@@ -396,6 +405,15 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
   z-index: 10;
   padding: 0 max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
+#dock-bottom::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: 96px;
+  background: linear-gradient(transparent, rgba(5, 14, 36, .82) 65%);
+  pointer-events: none;
+}
 #input-bar { display: flex; }
 .composer {
   width: 100%;
@@ -488,17 +506,8 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
 #ai-disclaimer strong { font-weight: 600; }
 #footer-note { padding-top: 2px; font-size: 12px; }
 
-/* On Study there is no message box, so the notice gets its own strip to stay readable. */
-#study-area:not(.hidden) ~ #dock-bottom #ai-disclaimer {
-  padding: 8px 16px;
-  border-radius: 18px;
-  background: var(--glass-strong);
-  border: 1px solid var(--line);
-  text-shadow: none;
-}
-
 /* ── Study tools ── */
-#study-area { gap: 20px; }
+#study-area { --fade-end: 40px; gap: 20px; }
 .study-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 18px; }
 .study-header > div { flex: 1 1 340px; }
 .study-title { font: 600 clamp(30px, 4vw, 38px)/1.1 var(--display); letter-spacing: -.02em; }
@@ -506,8 +515,13 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
 #topic-select { flex: 1 1 280px; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .study-toolrow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .study-tool-btn {
-  min-height: 54px;
+  min-height: 56px;
   padding: 0 14px;
+  border: 1px solid var(--line);
+  background: linear-gradient(165deg, rgba(190, 218, 255, .28), rgba(150, 190, 245, .12)), rgba(16, 40, 90, .5);
+  box-shadow: var(--sheen);
+  font-weight: 600;
+  transition: background .2s, transform .15s;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -516,8 +530,8 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
   font-size: 15px;
 }
 .study-tool-btn svg { width: 19px; height: 19px; flex-shrink: 0; }
-.study-tool-btn.secondary { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
-.study-tool-btn.secondary:hover { background: rgba(38, 72, 136, .8); }
+.study-tool-btn:hover { background: rgba(255, 255, 255, .94); color: var(--accent-ink); }
+.study-tool-btn.secondary:not(:hover) { background: var(--card); box-shadow: none; font-weight: 500; }
 .study-tool-btn:disabled { opacity: .5; cursor: not-allowed; }
 
 #study-content { display: flex; flex-direction: column; gap: 16px; }
@@ -680,7 +694,7 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
   .welcome-icon { width: 48px; height: 48px; margin-bottom: 12px; }
   .welcome-sub { margin: 10px auto 20px; font-size: 16px; }
   .welcome-chips { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .chip { min-height: 48px; }
+  .chip { min-height: 46px; padding: 8px 16px; }
 
   .msg-avatar.tycho { display: none; }
   .msg-row.tycho > div:last-child { max-width: 100% !important; }

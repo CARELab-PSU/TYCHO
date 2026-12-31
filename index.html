@@ -1068,11 +1068,16 @@ function addMessage(role, content, mode) {
   row.appendChild(wrapper);
 
   chatArea.appendChild(row);
-  chatArea.scrollTop = chatArea.scrollHeight;
+  // Show a reply from its first line; a long one would otherwise open at its end.
+  const reveal = () => {
+    if (role === 'tycho') row.scrollIntoView({ block: 'start' });
+    else chatArea.scrollTop = chatArea.scrollHeight;
+  };
+  reveal();
 
-  // Typeset MathJax
+  // Typeset MathJax, then settle again because equations change the height
   if (window.MathJax) {
-    MathJax.typesetPromise([bubble]).catch(console.error);
+    MathJax.typesetPromise([bubble]).then(reveal).catch(console.error);
   }
 
   return bubble;
