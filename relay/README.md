@@ -18,7 +18,7 @@ student's browser  --class password-->  relay (holds the key)  --key-->  Penn St
 
 ## What it does and does not protect
 
-It protects the key itself, fixes the model and answer length, and limits use: 1,500 requests a day for the class, 100 a day and 10 a minute per sign-in, and 100 wrong passwords per network every 15 minutes.
+It protects the key itself, fixes the model and answer length, and limits use: 1,500 requests a day for the class, 300 a day and 30 a minute per sign-in, and 100 wrong passwords per network every 15 minutes.
 
 It does not stop students from sharing the password, and someone who has it could send questions that skip TYCHO's teaching rules. The class daily limit bounds what that can cost. If the password leaks, change it: every pass stops working at once.
 
@@ -54,8 +54,8 @@ Add any of these as a plain **Text** variable to override the default in `worker
 | `MAX_OUTPUT_TOKENS` | `4096` | Longest answer, including hidden reasoning |
 | `ALLOWED_ORIGINS` | `https://carelab-psu.github.io` | Sites allowed to call the relay, comma-separated |
 | `CLASS_DAILY_LIMIT` | `1500` | Requests a day, whole class |
-| `SESSION_DAILY_LIMIT` | `100` | Requests a day, per sign-in |
-| `SESSION_MINUTE_LIMIT` | `10` | Requests a minute, per sign-in |
+| `SESSION_DAILY_LIMIT` | `300` | Requests a day, per sign-in |
+| `SESSION_MINUTE_LIMIT` | `30` | Requests a minute, per sign-in |
 | `FAILED_LOGIN_LIMIT` | `100` | Wrong passwords per network, per 15 minutes |
 | `TOKEN_DAYS` | `7` | How long a sign-in lasts |
 
