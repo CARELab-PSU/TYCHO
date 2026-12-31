@@ -1890,7 +1890,7 @@ window.onload = () => {
     document.getElementById('warn-bar').classList.add('hidden');
   }
   if (RELAY_ON) {
-    document.querySelector('.settings-btn').style.display = 'none';
+    document.querySelector('[onclick="toggleApiPanel()"]').style.display = 'none';
     document.getElementById('warn-bar').classList.add('hidden');
     document.getElementById('footer-note').textContent =
       'Penn State · AERSP 450 · TYCHO AI Teaching Assistant · Messages go through the course relay to Penn State’s AI service';
