@@ -31,7 +31,7 @@ MathJax = {
   <div class="gate-card">
     <div class="gate-logo" aria-hidden="true"></div>
     <div class="gate-title">TYCHO</div>
-    <div class="gate-sub">AERSP 450 · Orbit &amp; Attitude Dynamics · Penn State</div>
+    <div class="gate-sub">AI Teaching Assistant · Penn State Aerospace Engineering</div>
     <input type="text" id="gate-id" placeholder="Your access ID" aria-label="Your access ID" autocomplete="off"
            autocapitalize="none" autocorrect="off" spellcheck="false"
            onkeydown="if(event.key==='Enter')document.getElementById('gate-input').focus()">
@@ -347,7 +347,7 @@ const logSessionId = makeSessionId();
 const logSessionStarted = performance.now();
 let logSequence = 0;
 
-let courseId = 'aersp450';    // must match an ACCESS_ list in the relay
+let courseId = TychoCourses.DEFAULT_ID;    // must match an ACCESS_ list in the relay
 let relayToken = '';
 let relayCourses = [];        // the courses this person may use
 if (RELAY_ON) restoreSignIn();
@@ -611,17 +611,16 @@ function detectProviderFromKey(key) {
 // ══════════════════ COURSES ══════════════════
 // What differs between courses lives in tycho-courses.js. One course is open at a time, and
 // switching reloads the page, so a chat, its log and its search index never mix two courses.
-let courseId = TychoCourses.DEFAULT_ID;
 let courseOpened = false;
 let courseFilesMissing = false;   // the course is set up, but its material has not been uploaded
 const course = () => TychoCourses.get(courseId);
 const systemPrompt = () => TychoCourses.systemPrompt(course(), TychoRAG.getScope());
-const allowedCourses = () => typeof relayCourses !== 'undefined' && Array.isArray(relayCourses) ? relayCourses : null;
+const allowedCourses = () => RELAY_ON ? relayCourses : null;
 
 // Course files come from the relay, which checks that this person is on the course.
 // Only a course marked publicFiles may fall back to files beside this page.
 async function loadCourseFile(name) {
-  if (typeof relayCourseFile === 'function') {
+  if (RELAY_ON) {
     try { return await relayCourseFile(courseId, name); }
     catch (error) { if (error.status !== 404 || !course().publicFiles) throw error; }
   }

@@ -21,7 +21,7 @@ In the `<head>` of `aersp450-ta.html`, after MathJax:
 Anywhere in your startup code (e.g., next to where you restore localStorage):
 
 ```js
-TychoRAG.init("textbook_chunks.json").catch(e => console.warn(e));
+TychoRAG.init(course(), loadCourseFile).catch(e => console.warn(e));
 ```
 
 It's async and takes ~300 ms; if it hasn't finished (or the JSON fails to
@@ -62,7 +62,7 @@ you've seen matters.
 - `retrieve(query, k, minScore)` — k = number of chunks (default 4;
   drop to 3 to save ~350 tokens/message), minScore = relevance gate
   (default 9.0; raise it if you see irrelevant context sneaking in).
-- Synonym map: `SYN` at the top of tycho-rag.js. If students phrase
+- Synonym map: `synonyms` under each course in tycho-courses.js. If students phrase
   something the book doesn't ("burn" for maneuver, etc.), add a line there.
 - Stopwords: `STOP` includes "tycho" itself so greetings don't trigger
   retrieval off the Tycho Brahe history section.
