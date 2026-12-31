@@ -68,3 +68,7 @@ Days reset at midnight UTC.
 - **Replace the key:** edit `PSU_API_KEY` the same way. Students will need to enter the password again.
 - **Turn it off quickly:** set `CLASS_DAILY_LIMIT` to `0`.
 - **Something fails:** the Worker's **Logs** show the gateway's status code for each model. 401 means the key or `KEY_HEADER` is wrong; 404 means `GATEWAY_URL` or `MODEL` is wrong.
+
+## Testing how TYCHO answers
+
+`model-test.html` runs the published TYCHO page in the instructor's own browser with the relay switched on, sends a fixed set of practice messages, and shows results to copy. It works while TYCHO is closed to students and sends no session log. Run it after changing the model or the instructions in `SYSTEM_PROMPT`.

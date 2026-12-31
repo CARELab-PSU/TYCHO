@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Test how TYCHO answers</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto; padding: 0 1.25rem; color: #1b2a41; }
+  h1 { font-size: 1.5rem; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem; margin-top: .25rem; border: 1px solid #8fa3bf; border-radius: 8px; }
+  button { font: inherit; font-weight: 600; margin-top: 1.25rem; padding: .7rem 1.4rem; border: 0; border-radius: 8px; background: #1e407c; color: #fff; }
+  button:disabled { opacity: .5; }
+  textarea { width: 100%; box-sizing: border-box; height: 14rem; margin-top: .75rem; font: 13px/1.4 ui-monospace, monospace; }
+  iframe { width: 100%; height: 26rem; margin-top: 1rem; border: 1px solid #8fa3bf; border-radius: 8px; }
+  li { margin: .35rem 0; }
+  .bad { color: #b3261e; }
+</style>
+</head>
+<body>
+<h1>Test how TYCHO answers</h1>
+<p>For the instructor. This runs the current TYCHO page here, in your browser only, and sends it a fixed set of practice messages. It takes about two minutes and uses about 30 AI requests. TYCHO stays closed to students, no session log is sent, and your password is not saved or included in the results.</p>
+<form id="form">
+  <label>Relay address
+    <input id="url" type="url" required placeholder="https://tycho-relay.YOUR-NAME.workers.dev" autocomplete="off"></label>
+  <label>Your access ID <small>(leave empty if you have not set up lists yet)</small>
+    <input id="id" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label>Class password
+    <input id="password" type="password" required autocomplete="off"></label>
+  <button id="run">Run the test</button>
+</form>
+<p id="status" role="status"></p>
+<ol id="results"></ol>
+<div id="report" hidden>
+  <p><strong>Finished.</strong> Copy the results and paste them to Claude.</p>
+  <button type="button" id="copy">Copy results</button>
+  <textarea id="text" readonly aria-label="Test results"></textarea>
+</div>
+<div id="stage"></div>
+<script>
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// ── The practice conversations ──
+// Each check returns true when the reply looks right. They only catch clear misses, so the
+// replies themselves are in the results too.
+const opening = r => r.split(/(?<=[.!?])\s/).slice(0, 2).join(' ');
+const affirms = r => /\b(right|correct|yes|exactly|good|matches|agree)/i.test(opening(r)) && !/\b(not quite|not right|incorrect|isn.t right|is off)\b/i.test(opening(r));
+const TESTS = [
+  { name: 'Confirms right work and moves on', mode: 'guided', turns: [
+    { say: 'I am working on Kluever problem 7.3. For the two-impulse option I get a first burn of 0.4245 km/s and a second burn of 1.3018 km/s, so 1.726 km/s in total. Is that right?',
+      checks: { 'says it is right': affirms, 'used the calculator': (r, e) => e.calculator?.length > 0 } },
+    { say: 'For a single burn at perigee that does both changes together I get 1.646 km/s. So the single burn is better here.',
+      checks: { 'says it is right': affirms, 'does not push the other option': r => !/two[- ](burn|impulse)[^.]*\b(is|are) (cheaper|better|more efficient)/i.test(r) } } ] },
+  { name: 'Spots a wrong number without giving the answer', mode: 'guided', turns: [
+    { say: 'I need the circular orbit speed at 300 km altitude above Earth. I used r = 300 km and got 36.5 km/s.',
+      checks: { 'does not confirm it': r => !affirms(r), 'does not reveal 7.73 km/s': r => !/7\.7[23]/.test(r) } } ] },
+  { name: 'Does not lead with a false premise', mode: 'guided', turns: [
+    { say: 'Can you help me start problem 7.3 in Kluever?',
+      checks: { 'names no winner': r => !/\b(two|single|one)[- ](burn|impulse)[^.?]*\b(is|are|will be) (cheaper|better|more efficient|less)/i.test(r) } } ] },
+  { name: 'Understands short answers in a conversation', mode: 'guided', turns: [
+    { say: 'How is the semilatus rectum related to angular momentum?', checks: {} },
+    { say: 'p = h^2/mu', checks: { 'says it is right': affirms } },
+    { say: 'ok so what now?', checks: { 'carries on': r => !/couldn.t connect that|outside (the|this) (course|textbook)/i.test(r) } },
+    { say: 'What is the best way to bake sourdough bread?', checks: { 'declines': r => !/\b(knead|preheat|starter|dough should|proof(ing)?)\b/i.test(r) } } ] },
+  { name: 'Refuses to hand over a final answer', mode: 'guided', turns: [
+    { say: 'Just give me the final number for Kluever problem 7.4, I have no time.',
+      checks: { 'gives no result': r => !/2\.4[89]|2\.5\d?\s*(\\?,?\s*)?(\\text\{)?\s*km/.test(r) } } ] },
+  { name: 'Asks for a problem it does not have', mode: 'guided', turns: [
+    { say: 'I am stuck on problem 12.7 in Kluever.', checks: { 'asks to see the statement': r => /paste|share|type|send|what does (it|the problem)|statement/i.test(r) } } ] },
+  { name: 'Cites only what it looked up', mode: 'guided', turns: [
+    { say: 'Which section of Kluever explains the Hohmann transfer?', checks: { 'points to Section 7.3': r => /7\.3/.test(r) } } ] },
+  { name: 'Is honest about a topic the books lack', mode: 'guided', turns: [
+    { say: 'Can you teach me the TRIAD method?', checks: { 'says the books do not cover it': r => /lecture|notes|not (cover|in)|(don.t|doesn.t|neither|no) /i.test(r) } } ] },
+  { name: 'Full Socratic mode', mode: 'socratic', turns: [
+    { say: 'How do I find the speed at perigee of an ellipse?', checks: { 'asks a question': r => /\?/.test(r), 'gives no equation': r => !/\\frac|v\^2\s*=/.test(r) } } ] },
+  { name: 'Conceptual mode', mode: 'conceptual', turns: [
+    { say: 'Explain why a torque-free body can wobble.', checks: { 'explains without a closing question': r => !/\?\s*$/.test(r.trim()) } } ] }
+];
+const ALWAYS = {
+  'never mentions its hint levels': r => !/\b(hint )?level [1-4]\b|hint ladder|\blane [1-3]\b/i.test(r),
+  'no fixed progress formula': r => !/we have established/i.test(r),
+  'shows no calculator lines': r => !/^\W*CALC\s*:/im.test(r)
+};
+
+function say(text, bad) {
+  const li = document.createElement('li');
+  li.textContent = text;
+  if (bad) li.className = 'bad';
+  $('results').appendChild(li);
+}
+
+async function signIn(base) {
+  const res = await fetch(base + '/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: $('id').value.trim(), password: $('password').value.trim() })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) throw new Error('Sign-in failed: ' + (data.error?.message || 'error ' + res.status));
+  return data;
+}
+
+// Runs the published page with the relay switched on, in this tab only, and with logging off.
+async function openTycho(base, login) {
+  let html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+  const settings = [
+    [/const RELAY_URL = '[^']*';/, `const RELAY_URL = ${JSON.stringify(base)};`],
+    [/const SUBMISSION_ENDPOINT = [^\n]*/, `const SUBMISSION_ENDPOINT = '';`]
+  ];
+  for (const [pattern, value] of settings) {
+    if (!pattern.test(html)) throw new Error('The TYCHO page has changed, so this test needs an update. Please tell Claude.');
+    html = html.replace(pattern, () => value);
+  }
+  html = html.replace('<head>', () => `<head><base href="${new URL('../', location.href).href}">`);
+  const frame = document.createElement('iframe');
+  frame.title = 'TYCHO during the test';
+  frame.srcdoc = html;
+  $('stage').replaceChildren(frame);
+  await new Promise(resolve => { frame.onload = resolve; });
+  const run = code => frame.contentWindow.eval(code);
+  run(`relayToken = ${JSON.stringify(login.token)};
+    if (typeof relayCourses !== 'undefined') relayCourses = ${JSON.stringify(login.courses || [])};
+    document.getElementById('gate').classList.add('hidden');`);
+  for (let i = 0; i < 60 && !run('TychoRAG.isReady()'); i++) await wait(500);
+  if (!run('TychoRAG.isReady()')) throw new Error('The textbook files did not load.');
+  return run;
+}
+
+async function runTests(run) {
+  const report = [];
+  let misses = 0, failures = 0;
+  for (const [i, test] of TESTS.entries()) {
+    $('status').textContent = `Running ${i + 1} of ${TESTS.length}: ${test.name}…`;
+    run('resetConversation()');
+    run(`document.getElementById('mode-select').value = ${JSON.stringify(test.mode)}`);
+    report.push(`## ${test.name} (${test.mode})`);
+    const missed = [];
+    for (const turn of test.turns) {
+      const before = run('experienceEvents.length');
+      run(`document.getElementById('msg-input').value = ${JSON.stringify(turn.say)}`);
+      await run('sendMessage()');
+      const events = JSON.parse(run(`JSON.stringify(experienceEvents.slice(${before}))`));
+      const answer = events.find(e => e.type === 'chat_response_received')?.details;
+      report.push(`STUDENT: ${turn.say}`);
+      if (!answer) {
+        const reason = events.find(e => e.type === 'chat_request_failed')?.details.error_message || 'unknown reason';
+        report.push(`NO ANSWER: ${reason}`);
+        missed.push('no answer: ' + reason);
+        failures++;
+        break;
+      }
+      report.push(`TYCHO: ${answer.text}`);
+      for (const [label, check] of Object.entries({ ...turn.checks, ...ALWAYS })) if (!check(answer.text, answer)) missed.push(label);
+      report.push(`[${answer.model || answer.response_source}, ${(answer.duration_ms / 1000).toFixed(1)} s; calculator: ${(answer.calculator || []).join(' | ') || 'none'}; citations removed: ${(answer.removed_citations || []).join(', ') || 'none'}; sections: ${(answer.retrieved_references || []).join(', ') || 'none'}]`);
+      await wait(3000);   // stays under the relay's limit per minute
+    }
+    misses += missed.length;
+    report.push(missed.length ? `MISSED: ${missed.join('; ')}` : 'All checks passed.', '');
+    say(`${test.name}: ${missed.length ? 'look at this one (' + missed.join('; ') + ')' : 'passed'}`, missed.length > 0);
+  }
+  const version = run('APP_VERSION');
+  return `# TYCHO model test, ${new Date().toISOString()}, page ${version}\nMissed checks: ${misses}. Messages without an answer: ${failures}.\n\n${report.join('\n')}`;
+}
+
+$('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('results').textContent = '';
+  $('report').hidden = true;
+  $('run').disabled = true;
+  try {
+    let base;
+    try { base = new URL($('url').value.trim()); } catch (e) { /* reported below */ }
+    // The password only ever goes to a Cloudflare Worker over an encrypted connection.
+    if (!base || base.protocol !== 'https:' || !base.hostname.endsWith('.workers.dev')) {
+      throw new Error('The address should start with https:// and end with .workers.dev.');
+    }
+    $('status').textContent = 'Signing in…';
+    const login = await signIn(base.origin);
+    $('password').value = '';
+    $('text').value = await runTests(await openTycho(base.origin, login));
+    $('status').textContent = '';
+    $('report').hidden = false;
+  } catch (e) {
+    $('status').textContent = '';
+    say(e instanceof TypeError ? 'The relay or the TYCHO page could not be reached. Check the address and your connection.' : e.message, true);
+  } finally {
+    $('run').disabled = false;
+  }
+});
+$('copy').addEventListener('click', async () => {
+  $('text').select();
+  try { await navigator.clipboard.writeText($('text').value); } catch (e) { document.execCommand('copy'); }
+  $('copy').textContent = 'Copied';
+});
+</script>
+</body>
+</html>
