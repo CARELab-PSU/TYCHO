@@ -58,7 +58,7 @@ Section numbers in a reply are checked against the sections retrieved for that r
 
 Short answers and follow-ups in a conversation are never turned away. Only an opening message that matches nothing in the textbooks gets a local "off-topic" reply.
 
-TYCHO checks a student's numbers with a private calculator before it judges them. A checked reply uses two or three AI requests instead of one, which counts toward the relay's limits.
+When a student states a numerical result, the page first sends a separate AI request that sets up the calculation, works it out itself, and compares the numbers in code. TYCHO is told the outcome before it writes. A checked reply uses at least two AI requests instead of one, which counts toward the relay's limits.
 
 If the AI service has a short fault, TYCHO tries again by itself. If that fails too, the message stays in the box with a **Try again** button.
 

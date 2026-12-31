@@ -312,7 +312,7 @@ let collectionConsent = false;      // true once the student acknowledges the no
 let consentElapsedMs = null;
 
 // ── State ──
-const APP_VERSION = '2026.12.31-courses-1';
+const APP_VERSION = '2026.12.31-courses-2';
 const LOG_SCHEMA_VERSION = '1.2';
 const CONTEXT_WINDOW_MESSAGES = 16;
 const SUMMARY_BATCH_MESSAGES = 4;
@@ -1155,10 +1155,52 @@ function textbookNote(rag, decision, matched) {
   return note;
 }
 
+// Recomputes the results a student states, in a request of its own. If nothing can be worked out,
+// the reply is told that the numbers were not checked.
+async function checkStudentNumbers(history, onRetry) {
+  const textOf = message => message.content.replace(/^\[MODE: \w+\]\s*/, '');
+  const latest = textOf(history.at(-1));
+  const earlier = history.slice(-9, -1);
+  if (!TychoTutor.needsNumberCheck(latest, earlier.filter(m => m.role === 'user').map(textOf).join('\n'))) {
+    return { calculations: [], report: '' };
+  }
+  const unchecked = {
+    calculations: [],
+    report: '[PRIVATE NOTE, not written by the student] Any numbers in this message have not been checked. Do not say that a number is wrong or looks off unless you can name the mistake in the method. Otherwise ask how the student got it.'
+  };
+  const problem = currentProblem;
+  const given = problem?.text
+    ? `PROBLEM ${problem.number}${problem.partial ? ' (only part of the statement is available)' : ''}:\n${problem.text}\n` +
+      (problem.related ? `PROBLEM ${problem.related.number}:\n${problem.related.text}\n` : '') + '\n'
+    : '';
+  const talk = earlier.map(m => `${m.role === 'user' ? 'STUDENT' : 'TUTOR'}: ${textOf(m)}`).join('\n\n');
+  const request = [{ role: 'user', content: `${given}${talk ? `CONVERSATION SO FAR:\n${talk}\n\n` : ''}LATEST MESSAGE FROM THE STUDENT:\n${latest}` }];
+  try {
+    let answer = await withRetries(() => callModel(request, TychoTutor.CHECK_PROMPT), onRetry);
+    let results = TychoTutor.calculate(TychoTutor.calculatorRequest(answer));
+    if (results.some(result => !result.ok)) {
+      request.push(
+        { role: 'assistant', content: answer },
+        { role: 'user', content: `The calculator answered:\n${results.map(result => result.text).join('\n')}\n\nWrite the whole calculation again without the errors.` }
+      );
+      answer = await withRetries(() => callModel(request, TychoTutor.CHECK_PROMPT), onRetry);
+      results = TychoTutor.calculate(TychoTutor.calculatorRequest(answer));
+    }
+    const report = TychoTutor.checkReport(latest, results);
+    return report ? { calculations: results.map(result => result.text), report } : unchecked;
+  } catch (error) {
+    // A refused or empty check is worth going on without. After any other fault the reply fails too.
+    if (![400, 413, 502].includes(error.status)) throw error;
+    logEvent('number_check_failed', { error_name: error.name || 'Error', error_message: error.message || 'Unknown error' });
+    return unchecked;
+  }
+}
+
 // Lets the model have arithmetic worked out before it judges a student's number.
 async function answerWithCalculator(history, onRetry) {
-  const calculations = [];
+  const { calculations, report } = await checkStudentNumbers(history, onRetry);
   const messages = [...history];
+  if (report) messages[messages.length - 1] = { role: 'user', content: `${messages.at(-1).content}\n\n${report}` };
   for (let round = 0; ; round++) {
     const reply = await withRetries(() => callModel(messages), onRetry);
     const request = TychoTutor.calculatorRequest(reply);
