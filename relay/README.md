@@ -35,7 +35,8 @@ Before you start, confirm with whoever issued the key that it may power an app f
 5. In the Worker's **Settings > Variables and Secrets**, add these two, choosing the type **Secret** for both, then deploy:
    - `PSU_API_KEY`: your Penn State key
    - `CLASS_PASSWORD`: the class password, at least 12 characters. Do not reuse the old access code, because a weak fingerprint of it is public in this repository's history.
-6. Copy the Worker's address (it ends in `.workers.dev`) into `RELAY_URL` near the top of the script in `index.html`, with no slash at the end. Until you do this, TYCHO stays closed to everyone; this step reopens it with the new class password.
+6. Open the [relay check page](https://carelab-psu.github.io/TYCHO/relay/check.html), enter the Worker's address (it ends in `.workers.dev`) and the class password, and press **Check**. It shows whether sign-in works and which model answered, while TYCHO stays closed.
+7. Copy the Worker's address into `RELAY_URL` near the top of the script in `index.html`, with no slash at the end. Until you do this, TYCHO stays closed to everyone; this step reopens it with the new class password.
 
 Enter the key and password only in Cloudflare. Never put them in a file, a commit or a chat.
 
