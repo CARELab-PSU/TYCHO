@@ -1217,7 +1217,25 @@ MathJax = {
 
 <script>
 // ── Provider registry — edit here as models change ──
+// Address of the TYCHO relay (relay/README.md), e.g. 'https://tycho-relay.NAME.workers.dev'.
+// While this is empty, TYCHO is closed to everyone. Filling it in reopens the site with the
+// class password that is set in the relay.
+// The address is not a secret. Never put an API key or the class password in this file.
+const RELAY_URL = '';
+const RELAY_ON = RELAY_URL !== '';
+
 const PROVIDERS = {
+  ...(RELAY_ON ? {
+    psu: {
+      label: 'Penn State — no key needed',
+      type: 'openai',
+      relay: true,
+      url: RELAY_URL + '/chat',
+      model: 'class-default',   // the relay picks the real model
+      prefixes: [],
+      keyOptional: true
+    }
+  } : {}),
   groq: {
     label: 'Groq — free, recommended',
     type: 'openai',
@@ -1325,7 +1343,32 @@ const logSessionId = makeSessionId();
 const logSessionStarted = performance.now();
 let logSequence = 0;
 
-if (!PROVIDERS[provider]) provider = 'groq';
+let relayToken = RELAY_ON ? readRelayToken() : '';
+
+// With the relay on, students never deal with keys, providers or models. The relay is the only
+// choice, and a key left over from an earlier version is forgotten.
+if (RELAY_ON) {
+  apiKey = '';
+  provider = 'psu';
+  customModel = '';
+  sessionStorage.removeItem('tycho_api_key');
+  for (const id of Object.keys(PROVIDERS)) if (id !== 'psu') delete PROVIDERS[id];
+}
+if (!PROVIDERS[provider]) { provider = 'groq'; customModel = ''; }
+
+function readRelayToken() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('tycho_relay') || 'null');
+    return saved && saved.url === RELAY_URL && saved.expires > Date.now() ? saved.token : '';
+  } catch (e) { return ''; }
+}
+function usingRelay() { return !!PROVIDERS[provider].relay; }
+function providerReady() { return usingRelay() ? !!relayToken : !!apiKey; }
+function showGate(message) {
+  document.getElementById('gate').classList.remove('hidden');
+  document.getElementById('gate-err').textContent = message || '';
+  document.getElementById('gate-input').focus();
+}
 
 function makeSessionId() {
   if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
@@ -1348,6 +1391,9 @@ function sanitizeLogText(value) {
   let text = String(value || '');
   if (apiKey && apiKey !== 'ollama' && apiKey.length >= 6) {
     text = text.split(apiKey).join('[REDACTED_CREDENTIAL]');
+  }
+  if (relayToken) {
+    text = text.split(relayToken).join('[REDACTED_CREDENTIAL]');
   }
   return text
     .replace(/\b(?:sk-(?:or-|ant-)?|gsk_|csk-|xai-|AIza)[A-Za-z0-9._-]{6,}\b/g, '[REDACTED_CREDENTIAL]')
@@ -1745,30 +1791,61 @@ Remember: a student who can solve the next problem alone is the only measure of 
 const KEY_MASK = '••••••••••••••••••••';
 
 // ══════════════════ COURSE ACCESS GATE ══════════════════
-// Deterrent, not security: this is a client-side check on a static site.
-const GATE_HASH = '286a46e';
-function gateHash(s) {
-  let h = 5381;
-  for (const c of s) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0;
-  return h.toString(16);
-}
+// The relay checks the class password, so nothing about it is stored in this file.
+// While there is no relay, no password opens the page. That closed state is a notice, not
+// real protection: the files of a static site can always be downloaded.
 function checkGate() {
-  const v = document.getElementById('gate-input').value.trim();
-  if (gateHash(v) === GATE_HASH) {
-    localStorage.setItem('tycho_access', GATE_HASH);
+  if (RELAY_ON) relayLogin(document.getElementById('gate-input').value.trim());
+}
+
+function showClosed() {
+  document.getElementById('gate').classList.remove('hidden');
+  document.getElementById('gate-input').style.display = 'none';
+  document.querySelector('.gate-btn').style.display = 'none';
+  document.querySelector('.gate-hint').textContent =
+    'TYCHO is closed while it is being updated. Your instructor will announce when it reopens.';
+}
+
+async function relayLogin(password) {
+  const err = document.getElementById('gate-err');
+  const btn = document.querySelector('.gate-btn');
+  if (!password || btn.disabled) return;
+  btn.disabled = true;
+  err.textContent = 'Checking…';
+  try {
+    const res = await fetch(RELAY_URL + '/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) {
+      err.textContent = data.error?.message || 'TYCHO could not check the password. Please try again.';
+      return;
+    }
+    relayToken = data.token;
+    localStorage.setItem('tycho_relay', JSON.stringify({ url: RELAY_URL, token: data.token, expires: data.expires }));
+    err.textContent = '';
     document.getElementById('gate').classList.add('hidden');
-    showConsent();   // ask for collection consent right after the student enters
-  } else {
-    document.getElementById('gate-err').textContent = 'Incorrect code — check the course Canvas page.';
+    if (!collectionConsent) showConsent();
+  } catch (e) {
+    err.textContent = 'TYCHO could not be reached. Check your internet connection and try again.';
+  } finally {
     document.getElementById('gate-input').value = '';
+    btn.disabled = false;
   }
 }
 
 window.onload = () => {
+  localStorage.removeItem('tycho_access');   // left by the old access code
+  if (!RELAY_ON) {
+    flushPendingSubmission();   // still deliver a log saved before the site closed
+    showClosed();
+    return;
+  }
   // Access gate
-  if (localStorage.getItem('tycho_access') !== GATE_HASH) {
-    document.getElementById('gate').classList.remove('hidden');
-    document.getElementById('gate-input').focus();
+  if (!relayToken) {
+    showGate();
   } else {
     showConsent();   // gate already cleared this browser → ask for consent now
   }
@@ -1811,6 +1888,14 @@ window.onload = () => {
     document.getElementById('api-key-input').value = KEY_MASK;
     setStatus('Saved — click Save & Test to verify', 'unset');
     document.getElementById('warn-bar').classList.add('hidden');
+  }
+  if (RELAY_ON) {
+    document.querySelector('[onclick="toggleApiPanel()"]').style.display = 'none';
+    document.getElementById('warn-bar').classList.add('hidden');
+    document.getElementById('footer-note').textContent =
+      'Penn State · AERSP 450 · TYCHO AI Teaching Assistant · Messages go through the course relay to Penn State’s AI service';
+    document.querySelector('.study-sub').textContent =
+      'Textbook-grounded flashcards, quizzes and study guides. Generated materials can contain mistakes, so check them against your textbook.';
   }
   document.getElementById('api-panel').classList.add('hidden');
 
@@ -2090,8 +2175,9 @@ async function sendMessage() {
   const text = input.value.trim();
   if (!text) return;
 
-  if (!apiKey) {
+  if (!providerReady()) {
     logEvent('chat_send_blocked', { reason: 'provider_not_configured', mode: getMode() });
+    if (usingRelay()) { showGate('Please enter the class password.'); return; }
     document.getElementById('api-panel').classList.remove('hidden');
     document.getElementById('warn-bar').classList.remove('hidden');
     return;
@@ -2251,7 +2337,9 @@ async function sendMessage() {
       error_message: err.message || 'Unknown error',
       retrieved_references: ragForLog.sections || []
     });
-    let errMsg = `I ran into an error connecting to the AI provider: **${err.message}**\n\nPlease check your API key in the settings above.`;
+    let errMsg = usingRelay()
+      ? `**${err.message}**`
+      : `I ran into an error connecting to the AI provider: **${err.message}**\n\nPlease check your API key in the settings above.`;
     // Network-level failure (Safari: "Load failed", Chrome: "Failed to fetch")
     if (err.message === 'Load failed' || err.message === 'Failed to fetch' || err.name === 'TypeError') {
       if (window.location.protocol === 'file:') {
@@ -2265,7 +2353,7 @@ async function sendMessage() {
 
   isThinking = false;
   document.getElementById('send-btn').disabled = false;
-  input.focus();
+  if (document.getElementById('gate').classList.contains('hidden')) input.focus();
 }
 
 async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
@@ -2273,13 +2361,15 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
     { role: 'system', content: sysPrompt || (SYSTEM_PROMPT + currentContinuityContext + currentRagContext) },
     ...history
   ];
+  // Decided by the destination, not the current menu choice, which can change mid-request.
+  const relay = RELAY_ON && baseUrl === RELAY_URL + '/chat';
   const res = await fetch(baseUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
+      'Authorization': `Bearer ${relay ? relayToken : apiKey}`
     },
-    body: JSON.stringify({
+    body: JSON.stringify(relay ? { messages } : {
       model: modelName,
       messages,
       max_tokens: 2048,
@@ -2288,6 +2378,11 @@ async function callOpenAICompatible(history, baseUrl, modelName, sysPrompt) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
+    if (relay && res.status === 401) {   // password changed, or the sign-in expired
+      relayToken = '';
+      localStorage.removeItem('tycho_relay');
+      showGate('Please enter the class password again.');
+    }
     throw new Error(err.error?.message || `HTTP ${res.status}`);
   }
   const data = await res.json();
@@ -2845,7 +2940,7 @@ function renderFlashcard() {
         <button class="flash-nav miss" onclick="cardVerdict(true)">✗ Missed it</button>
       </div>
       <div class="flash-controls">
-        <button class="flash-nav" onclick="generateFresh('flashcards')">✨ Generate fresh cards (uses your AI provider)</button>
+        <button class="flash-nav" onclick="generateFresh('flashcards')">✨ Generate fresh cards</button>
       </div>
       <div id="gen-status"></div>
     </div>`;
@@ -2919,7 +3014,7 @@ function startQuiz(qOverride) {
         <div class="quiz-explain" id="explain-${qi}" style="display:none"></div>
       </div>`).join('') +
     `<div class="flash-controls" style="margin-top:6px">
-       <button class="flash-nav" onclick="generateFresh('quiz')">✨ Generate a fresh quiz (uses your AI provider)</button>
+       <button class="flash-nav" onclick="generateFresh('quiz')">✨ Generate a fresh quiz</button>
      </div><div id="gen-status"></div>`;
   if (window.MathJax) MathJax.typesetPromise([area]).catch(console.error);
 }
@@ -2990,7 +3085,8 @@ async function callStudyLLM(userPrompt, sysPrompt) {
 }
 
 function requireKey() {
-  if (!apiKey) {
+  if (!providerReady()) {
+    if (usingRelay()) { showGate('Please enter the class password.'); return false; }
     document.getElementById('study-content').insertAdjacentHTML('afterbegin',
       '<div class="study-note">This tool uses your AI provider — set your API key first (button in the top right).</div>');
     return false;
@@ -3007,6 +3103,8 @@ function parseJsonArray(text) {
 }
 
 function modelQualityNote() {
+  if (usingRelay()) return `<div class="study-note">TYCHO could not generate this right now. Please try again.
+    The curated flashcards and quizzes above always work, no AI needed.</div>`;
   const free = provider === 'groq' || provider === 'google' || provider === 'cerebras';
   return `<div class="study-note">⚠ This model is struggling to produce structured output. Generation works best with
     <strong>Groq (Llama-3.3-70B)</strong> or <strong>Google Gemini Flash</strong> — both free.
@@ -3212,7 +3310,7 @@ async function generateStudyGuide() {
       coverage_level: rag.coverageLevel || 'unclassified',
       retrieved_references: rag.sections || []
     });
-    area.innerHTML = `<div class="study-note">Study guide generation failed: <strong>${err.message}</strong>. Check your API key, or try a different provider.</div>`;
+    area.innerHTML = `<div class="study-note">Study guide generation failed: <strong>${err.message}</strong>${usingRelay() ? '' : '. Check your API key, or try a different provider.'}</div>`;
   }
 }
 
