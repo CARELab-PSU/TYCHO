@@ -19,8 +19,8 @@ const DEFAULTS = {
   MAX_OUTPUT_TOKENS: '4096',        // includes the model's hidden reasoning
   ALLOWED_ORIGINS: 'https://carelab-psu.github.io',
   CLASS_DAILY_LIMIT: '1500',        // all students together, per UTC day
-  SESSION_DAILY_LIMIT: '100',       // one sign-in, per UTC day
-  SESSION_MINUTE_LIMIT: '10',
+  SESSION_DAILY_LIMIT: '300',       // one sign-in, per UTC day
+  SESSION_MINUTE_LIMIT: '30',
   FAILED_LOGIN_LIMIT: '100',         // wrong passwords per network, per 15 minutes
   TOKEN_DAYS: '7'
 };
