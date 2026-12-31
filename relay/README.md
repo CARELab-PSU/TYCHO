@@ -48,7 +48,7 @@ Books and notes that must not be public go into the same D1 database, and TYCHO 
 1. In the Worker's **Settings > Variables and Secrets**, add a **Secret** named `UPLOAD_PASSWORD` with 16 or more characters, then deploy. Keep it different from the class password and share it with nobody.
 2. Open the [upload page](https://carelab-psu.github.io/TYCHO/relay/upload.html), choose the course file (its name ends in `-private.json`), enter the Worker's address and that password, and press **Upload**.
 
-Uploading again replaces the earlier files. Without `UPLOAD_PASSWORD`, nobody can upload. A course file holds `{ "tycho_course": "aersp450", "files": { "textbook_chunks.json": …, "course_scope.json": …, "question_bank.json": … } }`. Never commit one: this repository is public.
+Uploading again replaces the earlier files of the courses in it, so choose a time when nobody is using TYCHO. Without `UPLOAD_PASSWORD`, nobody can upload. One course file can hold several courses: `{ "tycho_courses": { "aersp450": { "textbook_chunks.json": …, "course_scope.json": …, "question_bank.json": … }, "spcv": { … } } }`. Never commit one: this repository is public.
 
 An R2 bucket bound as `FILES`, with files named like `spcv/question_bank.json`, also works, but Cloudflare asks you to go through a checkout to turn R2 on.
 

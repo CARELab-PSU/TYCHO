@@ -275,6 +275,11 @@ const TychoRAG = (() => {
     useCourse(course);
     const [data, scopeData] = await Promise.all([loadFile("textbook_chunks.json"), loadFile("course_scope.json")]);
     scope = scopeData;
+    // Sections of a private book that a kind of question should find first, written as text patterns.
+    SECTION_ROUTES = [...SECTION_ROUTES, ...(scope.routes || []).map(route => ({
+      query: new RegExp(route.query),
+      sections: Object.fromEntries(Object.entries(route.sections).map(([book, list]) => [book, list.map(pattern => new RegExp(pattern, "i"))]))
+    }))];
     compiledTopics = compileScope(scope);
     chunks = Array.isArray(data.chunks) ? data.chunks : [];
 
@@ -293,11 +298,11 @@ const TychoRAG = (() => {
       const topicIds = exerciseHeading
         ? []
         : compiledTopics.filter(topic => topicMatchesSection(topic, chunk)).map(topic => topic.id);
-      const nonContentSection = /^(?:front matter|contents|index|references|bibliography|further reading)$/i.test((chunk.s || "").trim());
+      const nonContentSection = /^(?:front matter|contents|index|references|bibliography|(?:chapter \d+ )?further reading)$/i.test((chunk.s || "").trim());
       return {
         tf,
         len,
-        titleTokens: new Set(tokenize(chunk.s || "")),
+        titleTokens: new Set(tokenize(`${chunk.s || ""} ${/^\[Part of Section ([^\]\n]+)\]/.exec(chunk.t || "")?.[1] || ""}`)),
         topicIds,
         searchable: !exerciseHeading && !nonContentSection
       };

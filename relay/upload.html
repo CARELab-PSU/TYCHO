@@ -18,7 +18,7 @@
 </head>
 <body>
 <h1>Upload TYCHO course files</h1>
-<p>For the instructor. This puts a course's private books, topics and study questions into your relay, where only signed-in people on that course can open them. They never go on the public site. Uploading again replaces the earlier files.</p>
+<p>For the instructor. This puts the private books, topics and study questions of one or more courses into your relay, where only signed-in people on each course can open them. They never go on the public site. Uploading again replaces the earlier files, so choose a time when nobody is using TYCHO.</p>
 <form id="form">
   <label>Course file <small>(its name ends in -private.json)</small>
     <input id="file" type="file" accept=".json,application/json" required></label>
@@ -63,25 +63,27 @@ async function upload() {
   }
   let bundle;
   try { bundle = JSON.parse(await $('file').files[0].text()); } catch (e) { /* reported below */ }
-  const names = Object.keys(bundle?.files || {});
-  if (!/^[a-z0-9]{1,20}$/.test(bundle?.tycho_course) || !names.length || names.some(name => !NAMES.includes(name))) {
-    return say('This is not a TYCHO course file.', true);
-  }
-  const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-  for (const name of names) {
-    const line = say(name + ': preparing…');
-    const text = await pack(bundle.files[name]);
-    const pieces = Math.ceil(text.length / PIECE);
-    let done = false;
-    for (let piece = 0; piece < pieces; piece++) {
-      line.textContent = `${name}: sending ${piece + 1} of ${pieces}…`;
-      done = (await send(base.origin, { password: $('password').value, course: bundle.tycho_course, name, version, piece, pieces,
-        data: text.slice(piece * PIECE, (piece + 1) * PIECE) })).complete;
+  // One file can hold several courses: { tycho_courses: { "<course id>": { "<file name>": ... } } }
+  const courses = Object.entries(bundle?.tycho_courses || {});
+  const isCourse = ([id, files]) => /^[a-z0-9]{1,20}$/.test(id) && files && Object.keys(files).length && Object.keys(files).every(name => NAMES.includes(name));
+  if (!courses.length || !courses.every(isCourse)) return say('This is not a TYCHO course file.', true);
+  for (const [course, files] of courses) {
+    const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    for (const name of Object.keys(files)) {
+      const line = say(`${course} ${name}: preparing…`);
+      const text = await pack(files[name]);
+      const pieces = Math.ceil(text.length / PIECE);
+      let done = false;
+      for (let piece = 0; piece < pieces; piece++) {
+        line.textContent = `${course} ${name}: sending ${piece + 1} of ${pieces}…`;
+        done = (await send(base.origin, { password: $('password').value, course, name, version, piece, pieces,
+          data: text.slice(piece * PIECE, (piece + 1) * PIECE) })).complete;
+      }
+      if (!done) throw new Error(`${course} ${name} did not arrive completely. Please try again.`);
+      line.textContent = `${course} ${name}: uploaded`;
     }
-    if (!done) throw new Error(name + ' did not arrive completely. Please try again.');
-    line.textContent = name + ': uploaded';
   }
-  say(`Done. People on ${bundle.tycho_course} get these files the next time they open TYCHO.`);
+  say(`Done: ${courses.map(([id]) => id).join(', ')}. People on ${courses.length > 1 ? 'these courses' : 'this course'} get the files the next time they open TYCHO.`);
   $('password').value = '';
 }
 $('form').addEventListener('submit', async event => {
