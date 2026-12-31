@@ -312,7 +312,7 @@ let collectionConsent = false;      // true once the student acknowledges the no
 let consentElapsedMs = null;
 
 // ── State ──
-const APP_VERSION = '2026.12.31-courses-2';
+const APP_VERSION = '2026.12.31-courses-3';
 const LOG_SCHEMA_VERSION = '1.2';
 const CONTEXT_WINDOW_MESSAGES = 16;
 const SUMMARY_BATCH_MESSAGES = 4;
@@ -340,6 +340,7 @@ let summarizedMessageCount = 0;
 let summaryUpdatePromise = null;
 let lastTextbookQuery = '';
 let currentProblem = null;    // the numbered textbook problem this conversation is about
+let confirmedNumbers = [];    // the student's results already found right, as { text, name }
 let retrievalLoading = null;
 const MAX_CALCULATOR_ROUNDS = 2;
 const experienceEvents = [];
@@ -1108,6 +1109,7 @@ function gatherTextbookContext(text) {
   const continuing = conversationHistory.some(m => m.role === 'assistant' && !m.local_guard);
   const contentWords = TychoRAG.searchTokens(text).filter(word => /[a-z]{3,}/.test(word));
   const named = TychoRAG.findProblem(text);
+  if (named && currentProblem && named.id !== currentProblem.id) confirmedNumbers = [];
   if (named) currentProblem = named;
 
   let rag = TychoRAG.retrieve(text, 4);
@@ -1162,11 +1164,12 @@ async function checkStudentNumbers(history, onRetry) {
   const latest = textOf(history.at(-1));
   const earlier = history.slice(-9, -1);
   if (!TychoTutor.needsNumberCheck(latest, earlier.filter(m => m.role === 'user').map(textOf).join('\n'))) {
-    return { calculations: [], report: '' };
+    return { calculations: [], report: '', confirmed: [] };
   }
   const unchecked = {
     calculations: [],
-    report: '[PRIVATE NOTE, not written by the student] Any numbers in this message have not been checked. Do not say that a number is wrong or looks off unless you can name the mistake in the method. Otherwise ask how the student got it.'
+    confirmed: [],
+    report: TychoTutor.confirmedNote(confirmedNumbers) + '[PRIVATE NOTE, not written by the student] Any numbers in this message have not been checked. Do not say that a number is wrong or looks off unless you can name the mistake in the method. Otherwise ask how the student got it.'
   };
   const problem = currentProblem;
   const given = problem?.text
@@ -1174,20 +1177,26 @@ async function checkStudentNumbers(history, onRetry) {
       (problem.related ? `PROBLEM ${problem.related.number}:\n${problem.related.text}\n` : '') + '\n'
     : '';
   const talk = earlier.map(m => `${m.role === 'user' ? 'STUDENT' : 'TUTOR'}: ${textOf(m)}`).join('\n\n');
-  const request = [{ role: 'user', content: `${given}${talk ? `CONVERSATION SO FAR:\n${talk}\n\n` : ''}LATEST MESSAGE FROM THE STUDENT:\n${latest}` }];
+  const settled = TychoTutor.confirmedNote(confirmedNumbers);
+  const request = [{ role: 'user', content: `${given}${settled ? `${settled}\n` : ''}${talk ? `CONVERSATION SO FAR:\n${talk}\n\n` : ''}LATEST MESSAGE FROM THE STUDENT:\n${latest}` }];
   try {
     let answer = await withRetries(() => callModel(request, TychoTutor.CHECK_PROMPT), onRetry);
-    let results = TychoTutor.calculate(TychoTutor.calculatorRequest(answer));
+    let results = TychoTutor.runCheck(answer);
     if (results.some(result => !result.ok)) {
       request.push(
         { role: 'assistant', content: answer },
         { role: 'user', content: `The calculator answered:\n${results.map(result => result.text).join('\n')}\n\nWrite the whole calculation again without the errors.` }
       );
       answer = await withRetries(() => callModel(request, TychoTutor.CHECK_PROMPT), onRetry);
-      results = TychoTutor.calculate(TychoTutor.calculatorRequest(answer));
+      const second = TychoTutor.runCheck(answer);
+      const good = list => list.filter(result => result.ok).length;
+      if (good(second) >= good(results)) results = second;
     }
-    const report = TychoTutor.checkReport(latest, results);
-    return report ? { calculations: results.map(result => result.text), report } : unchecked;
+    const report = TychoTutor.checkReport(latest, results, confirmedNumbers);
+    if (!report) return unchecked;
+    const confirmed = TychoTutor.compareNumbers(latest, results, confirmedNumbers)
+      .filter(entry => entry.status === 'agrees').map(({ text, name }) => ({ text, name }));
+    return { calculations: results.map(result => result.text), report, confirmed };
   } catch (error) {
     // A refused or empty check is worth going on without. After any other fault the reply fails too.
     if (![400, 413, 502].includes(error.status)) throw error;
@@ -1198,13 +1207,13 @@ async function checkStudentNumbers(history, onRetry) {
 
 // Lets the model have arithmetic worked out before it judges a student's number.
 async function answerWithCalculator(history, onRetry) {
-  const { calculations, report } = await checkStudentNumbers(history, onRetry);
+  const { calculations, report, confirmed } = await checkStudentNumbers(history, onRetry);
   const messages = [...history];
   if (report) messages[messages.length - 1] = { role: 'user', content: `${messages.at(-1).content}\n\n${report}` };
   for (let round = 0; ; round++) {
     const reply = await withRetries(() => callModel(messages), onRetry);
     const request = TychoTutor.calculatorRequest(reply);
-    if (!request) return { reply, calculations };
+    if (!request) return { reply, calculations, confirmed };
     if (round === MAX_CALCULATOR_ROUNDS) {
       // Whatever else this reply says was written before the calculation it asks for.
       throw new TychoTutor.ReplyError('TYCHO could not finish checking that answer. Please try again.', 0);
@@ -1391,6 +1400,7 @@ async function sendMessage() {
     const recentStudentText = recentHistory.filter(m => m.role === 'user').slice(-3).map(m => m.content).join('\n');
     const checked = TychoTutor.checkCitations(answered.reply, rag.sections, recentStudentText);
     const reply = checked.text;
+    confirmedNumbers = [...new Map([...confirmedNumbers, ...answered.confirmed].map(item => [item.text, item])).values()].slice(-20);
 
     removeThinking();
     conversationHistory.push({
@@ -1715,6 +1725,7 @@ function applyImportedSession(imported) {
   currentContinuityContext = buildContinuityContext(recentStart);
   currentRagContext = '';
   currentProblem = null;
+  confirmedNumbers = [];
   if (typeof TychoRAG !== 'undefined' && TychoRAG.isReady()) {
     for (const message of conversationHistory) {
       if (message.role === 'user') currentProblem = TychoRAG.findProblem(message.content) || currentProblem;
@@ -2494,6 +2505,7 @@ function resetConversation() {
   currentRagContext = '';
   lastTextbookQuery = '';
   currentProblem = null;
+  confirmedNumbers = [];
   const chatArea = document.getElementById('chat-area');
   chatArea.innerHTML = '';
 
