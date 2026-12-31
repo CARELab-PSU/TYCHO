@@ -130,8 +130,8 @@ TYCHO keeps recent conversation turns in active context and creates compact cont
 - The selected provider and model may remain saved in the browser, but the API key is kept separately.
 - The key is sent directly to the selected provider to authenticate requests. It is not sent to Penn State or the CARE Lab.
 - Student messages and relevant textbook excerpts are sent to the selected provider so it can generate a response. That provider's privacy, retention, and billing policies apply.
-- Conversation and activity logs remain on the device unless the student explicitly downloads or shares them.
-- Exported experience logs exclude the API key and login information and apply pattern-based redaction, but students should still review a file before sharing it.
+- After a student acknowledges the data-collection notice, TYCHO automatically sends a log of that session to the course instructor when the page is hidden or closed. The log contains the conversation, the learning modes and tools used, and quiz and flashcard activity. It is used to improve TYCHO. A copy is also kept in the browser so that a failed send can be retried on the next visit.
+- Session logs and exported experience logs do not include the API key or login information, and common patterns such as email addresses and phone numbers are redacted. Anything else a student types, such as a name, can still appear. Students should avoid typing personal information into TYCHO and should review an exported file before sharing it.
 
 On a shared computer, use **Forget key**, close the TYCHO tab, and do not leave downloaded transcripts or logs behind.
 
