@@ -1076,7 +1076,7 @@ function addMessage(role, content, mode) {
   reveal();
 
   // Typeset MathJax, then settle again because equations change the height
-  if (window.MathJax) {
+  if (window.MathJax?.typesetPromise) {
     MathJax.typesetPromise([bubble]).then(reveal).catch(console.error);
   }
 

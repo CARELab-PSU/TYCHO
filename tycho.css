@@ -388,6 +388,23 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
 .thinking span:nth-child(3) { animation-delay: .36s; }
 @keyframes pulse { 0%, 70%, 100% { opacity: .3; } 35% { opacity: 1; } }
 
+/* A message that got no answer, and the retry offered below it */
+.msg-row.msg-unsent .msg-bubble { background: rgba(236, 245, 255, .16); color: var(--ink); border: 1px dashed var(--line-strong); }
+.retry-btn {
+  display: block;
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, .94);
+  color: var(--accent-ink);
+  font-weight: 600;
+  transition: background .2s;
+}
+.retry-btn:hover { background: var(--accent); }
+.thinking .thinking-note { margin-left: 8px; font-size: 14px; line-height: 1.4; color: var(--ink-2); }
+
 .resume-notice, .study-note {
   padding: 13px 18px;
   border: 1px solid rgba(255, 226, 176, .4);
