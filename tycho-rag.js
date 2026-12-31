@@ -1,66 +1,11 @@
-/* TYCHO client-side BM25 retrieval with soft syllabus relevance boosts. */
+/* TYCHO client-side BM25 retrieval with soft syllabus relevance boosts.
+   Books, synonyms and routes belong to a course and come from tycho-courses.js. */
 const TychoRAG = (() => {
-  const NORMALIZE = [
-    [/semi[\s-]?major/g, "semimajor"],
-    [/semi[\s-]?minor/g, "semiminor"],
-    [/vis[\s-]?viva/g, "visviva"],
-    [/two[\s-]?body/g, "twobody"],
-    [/three[\s-]?body/g, "threebody"],
-    [/n[\s-]?body/g, "nbody"],
-    [/delta[\s-]?v\b/g, "deltav"],
-    [/\bdv\b/g, "deltav"],
-    [/f\s*&\s*g/g, "f and g"],
-    [/ground[\s-]?track/g, "groundtrack"],
-    [/torque[\s-]?free/g, "torquefree"],
-    [/reaction[\s-]?wheels?\b/g, "reactionwheel"],
-    [/gimbal[\s-]?lock/g, "gimballock"],
-    [/patched[\s-]?conics?\b/g, "patchedconic"]
-  ];
-
   const STOP = new Set(("how do i we you your find get compute calculate derive explain tell show the a an of and or " +
     "to from for in on with is are was what why when where which it its this that these using use used between " +
     "can could should would does did not no yes my me us if then about there here also just like need want help " +
     "please problem question hi hello hey tycho thanks thank ok okay yes yeah sure got make makes made sense exam " +
     "topic topics class course today tonight review material").split(" "));
-
-  const SYN = {
-    semimajor: ["axis", "energy"],
-    velocity: ["visviva", "speed"],
-    speed: ["velocity", "visviva"],
-    fast: ["speed", "velocity", "visviva"],
-    raan: ["ascending", "node", "regression"],
-    j2: ["oblateness", "perturbation"],
-    deltav: ["impulse", "maneuver"],
-    hohmann: ["transfer", "coplanar"],
-    lambert: ["boundary", "transfer", "targeting"],
-    quaternion: ["euler", "parameter", "attitude"],
-    quaternions: ["euler", "parameter", "attitude"],
-    gimballock: ["singularity", "euler", "angle"],
-    dcm: ["direction", "cosine", "matrix", "rotation"],
-    patchedconic: ["sphere", "influence", "transfer"],
-    reactionwheel: ["momentum", "exchange", "control"],
-    gibbs: ["position", "vectors", "velocity"],
-    gauss: ["observation", "angles", "orbit"]
-  };
-
-  const SECTION_ROUTES = [
-    {
-      query: /(?:perigee|periapsis|apogee|apoapsis).*(?:fast|speed|velocity)|(?:fast|speed|velocity).*(?:perigee|periapsis|apogee|apoapsis)/,
-      sections: { K: [/^2\.3\.2(?:\.|\s|$)/i, /^2\.5(?:\.|\s|$)/i], SJ: [/^8\.3\.3(?:\.|\s|$)/i] }
-    },
-    {
-      query: /gimballock/,
-      sections: { SJ: [/^3\.2(?:\.|\s|$)/i] }
-    },
-    {
-      query: /quaternion|eulerparameter/,
-      sections: { SJ: [/^3\.4(?:\.|\s|$)/i] }
-    },
-    {
-      query: /patchedconic/,
-      sections: { K: [/^10\.2(?:\.|\s|$)/i], SJ: [/^12\.5(?:\.|\s|$)/i] }
-    }
-  ];
 
   let chunks = [];
   let docs = [];
@@ -72,19 +17,26 @@ const TychoRAG = (() => {
   let problems = new Map();      // "K:7.3" -> { id, book, number, page, text }
   let courseVocabulary = [];     // terms used to repair misspelled topic words
 
-  const BOOKS = { K: "Kluever", SJ: "Schaub & Junkins" };
+  // Set from the course when its material is loaded.
+  let BOOKS = {};
+  let NORMALIZE = [];
+  let SYN = {};
+  let SECTION_ROUTES = [];
+  let SYMBOLS = {};
+  let SYMBOL_QUESTION = null;
 
-  // The tokenizer ignores single letters, so a question about e or h alone has nothing to search for.
-  const SYMBOLS = {
-    a: "semi-major axis", e: "eccentricity vector", h: "angular momentum", i: "inclination",
-    p: "semilatus rectum parameter", m: "mean anomaly", f: "true anomaly", r: "orbit radius position",
-    v: "orbital velocity", t: "time of flight", q: "quaternion", w: "angular velocity",
-    "\u03b8": "true anomaly", "\u03bd": "true anomaly", "\u03c9": "argument of perigee",
-    "\u03a9": "ascending node", "\u03bc": "gravitational parameter"
-  };
-  const SYMBOL_QUESTION = new RegExp(
-    "(?:find|get|solve for|calculate|compute|determine|derive|what(?:'s|\u2019s| is)|formula for|equation for)\\s+" +
-    "(?:the\\s+)?([" + Object.keys(SYMBOLS).join("") + "])(?:_?\\d)?\\s*[?.!]*$", "i");
+  function useCourse(course) {
+    BOOKS = course.books;
+    ({ normalize: NORMALIZE, synonyms: SYN, routes: SECTION_ROUTES, symbols: SYMBOLS } = course.search);
+    // The tokenizer ignores single letters, so a question about e or h alone has nothing to search for.
+    const letters = Object.keys(SYMBOLS).join("");
+    SYMBOL_QUESTION = letters ? new RegExp(
+      "(?:find|get|solve for|calculate|compute|determine|derive|what(?:'s|\u2019s| is)|formula for|equation for)\\s+" +
+      "(?:the\\s+)?([" + letters + "])(?:_?\\d)?\\s*[?.!]*$", "i") : null;
+  }
+
+  // The book a student names, or "" when they do not say.
+  const askedBook = text => Object.keys(BOOKS).find(id => BOOKS[id].asked.test(text)) || "";
 
   function normalizeText(text) {
     let s = String(text || "").toLowerCase();
@@ -98,7 +50,7 @@ const TychoRAG = (() => {
   }
 
   function searchTokens(text) {
-    const symbol = SYMBOL_QUESTION.exec(String(text || "").trim());
+    const symbol = SYMBOL_QUESTION?.exec(String(text || "").trim());
     const words = symbol ? `${text} ${SYMBOLS[symbol[1]] || SYMBOLS[symbol[1].toLowerCase()]}` : text;
     return tokenize(words).map(word => df.has(word) || word.length < 5 ? word : closestTerm(word) || word);
   }
@@ -142,9 +94,7 @@ const TychoRAG = (() => {
         if (from < 0) continue;
         const later = chapterStart(chapter + 1);
         const pages = list.slice(from, later > from ? later : list.length);
-        const heading = book === "K"
-          ? /Conceptual Problems/
-          : new RegExp(`\\bProblems ${chapter}\\.1\\s`);
+        const heading = BOOKS[book].problemHeading?.(chapter) || new RegExp(`\\b(?:Problems|Exercises)\\s+${chapter}\\.1\\s`);
         const first = pages.findIndex(chunk => heading.test(chunk.t || ""));
         if (first >= 0) readProblems(book, chapter, pages.slice(first), heading, index);
       }
@@ -208,7 +158,7 @@ const TychoRAG = (() => {
     for (const note of shared) {
       for (let n = note.from; n <= note.to; n++) {
         const number = `${chapter}.${n}`;
-        index.set(`${book}:${number}`, { id: `${book}:${number}`, book: BOOKS[book], number, page: "", text: note.text.slice(0, 2200), partial: true });
+        index.set(`${book}:${number}`, { id: `${book}:${number}`, book: BOOKS[book].name, number, page: "", text: note.text.slice(0, 2200), partial: true });
       }
     }
     found.forEach((item, i) => {
@@ -220,7 +170,7 @@ const TychoRAG = (() => {
       const number = `${chapter}.${item.number}`;
       index.set(`${book}:${number}`, {
         id: `${book}:${number}`,
-        book: BOOKS[book],
+        book: BOOKS[book].name,
         number,
         page,
         partial: false,
@@ -237,9 +187,9 @@ const TychoRAG = (() => {
     const value = String(text || "");
     const match = PROBLEM_REFERENCE.exec(value);
     if (!match) return null;
-    const asked = /schaub|junkins|\bS&J\b/i.test(value) ? "SJ" : /\bkl[eu]+ver/i.test(value) ? "K" : "";
+    const asked = askedBook(value);
     // The other book is only tried when the student did not say which one they mean.
-    const problem = (asked ? [asked] : ["K", "SJ"]).map(book => problems.get(`${book}:${match[1]}`)).find(Boolean);
+    const problem = (asked ? [asked] : Object.keys(BOOKS)).map(book => problems.get(`${book}:${match[1]}`)).find(Boolean);
     if (problem) {
       const other = /Problem (\d+\.\d+)/.exec(problem.text);
       const related = other && other[1] !== problem.number && problems.get(`${problem.id.split(":")[0]}:${other[1]}`);
@@ -253,10 +203,10 @@ const TychoRAG = (() => {
     const value = String(text || "");
     const match = /(?:\bsections?|\bsec\.?|\u00a7)\s*(\d{1,2}(?:\.\d{1,2}){1,2})/i.exec(value);
     if (!match) return [];
-    const book = /schaub|junkins|\bS&J\b/i.test(value) ? "SJ" : /kluever/i.test(value) ? "K" : "";
+    const book = askedBook(value);
     const pattern = new RegExp(`^${match[1].replace(/\./g, "\\.")}(?:\\.\\d+)*\\s`);
     const hits = [];
-    for (const only of book ? [book] : ["K", "SJ"]) {
+    for (const only of book ? [book] : Object.keys(BOOKS)) {
       chunks.forEach((chunk, i) => {
         if (chunk.b === only && docs[i].searchable && pattern.test(chunk.s || "")) hits.push(i);
       });
@@ -302,15 +252,13 @@ const TychoRAG = (() => {
     }));
   }
 
-  async function init(chunksUrl, scopeUrl = "course_scope.json") {
+  // loadFile(name) returns a course file as parsed JSON, wherever that course keeps it.
+  async function init(course, loadFile) {
     ready = false;
     df = new Map();
-    const [chunksRes, scopeRes] = await Promise.all([fetch(chunksUrl), fetch(scopeUrl)]);
-    if (!chunksRes.ok) throw new Error("TychoRAG: failed to load " + chunksUrl);
-    if (!scopeRes.ok) throw new Error("TychoRAG: failed to load " + scopeUrl);
-
-    const data = await chunksRes.json();
-    scope = await scopeRes.json();
+    useCourse(course);
+    const [data, scopeData] = await Promise.all([loadFile("textbook_chunks.json"), loadFile("course_scope.json")]);
+    scope = scopeData;
     compiledTopics = compileScope(scope);
     chunks = Array.isArray(data.chunks) ? data.chunks : [];
 
@@ -371,7 +319,7 @@ const TychoRAG = (() => {
     if (classification.length && classification.every(item => item.textbookCoverage === "not_identified")) {
       return {
         ...base,
-        coverageNote: "This is a supported spacecraft/astrodynamics topic, but no clearly identified source section exists in the supplied textbook chunks."
+        coverageNote: "This is a supported course topic, but no clearly identified source section exists in the supplied material."
       };
     }
 
@@ -432,7 +380,7 @@ const TychoRAG = (() => {
     const seen = new Set();
     const parts = top.map(([, index]) => {
       const chunk = chunks[index];
-      const book = BOOKS[chunk.b] || chunk.b || "Course text";
+      const book = BOOKS[chunk.b]?.name || chunk.b || "Course text";
       const page = chunk.p ? ` (p. ${chunk.p})` : "";
       const citation = `${book} §${chunk.s}${page}`;
       const citationKey = `${book}|${chunk.s}`;

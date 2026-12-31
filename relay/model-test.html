@@ -120,9 +120,11 @@ async function openTycho(base, login) {
   $('stage').replaceChildren(frame);
   await new Promise(resolve => { frame.onload = resolve; });
   const run = code => frame.contentWindow.eval(code);
+  if (login.courses && !login.courses.includes('aersp450')) throw new Error('This ID is not on the AERSP 450 list, which the test needs.');
   run(`relayToken = ${JSON.stringify(login.token)};
-    if (typeof relayCourses !== 'undefined') relayCourses = ${JSON.stringify(login.courses || [])};
-    document.getElementById('gate').classList.add('hidden');`);
+    relayCourses = ['aersp450'];   // the questions above are for this course
+    document.getElementById('gate').classList.add('hidden');
+    openCourse();`);
   for (let i = 0; i < 60 && !run('TychoRAG.isReady()'); i++) await wait(500);
   if (!run('TychoRAG.isReady()')) throw new Error('The textbook files did not load.');
   return run;

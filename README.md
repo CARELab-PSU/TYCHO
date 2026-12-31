@@ -210,3 +210,15 @@ TYCHO has no build step. The look lives in two files that must be uploaded besid
 
 - `tycho.css`: every style. Colours, glass and spacing are variables at the top of the file.
 - `tycho-sky.svg`: the backdrop, showing Earth's limb and a Hohmann transfer.
+
+## Courses
+
+TYCHO can teach several courses. Each person sees only the courses whose access list has their ID, and picks one from the title at the top. A link such as `…/TYCHO/?course=spcv` opens a course directly.
+
+| Id | Course | Material |
+|---|---|---|
+| `aersp450` | Orbit and Attitude Dynamics | Files beside `index.html` (public) |
+| `spcv` | Signals and Vision for Aerospace | Private, not added yet |
+| `mca` | Modern Computational Astrodynamics | Private, not added yet |
+
+`tycho-courses.js` holds each course's name, sources, search words and teaching examples. It is public, so it must never contain notes, book text or solutions. Each course's material is three files, `textbook_chunks.json`, `course_scope.json` and `question_bank.json`, stored in the relay under the course id (see [relay/README.md](relay/README.md)). Until they are there, TYCHO tells students that the course is not ready and does not answer from general knowledge.
