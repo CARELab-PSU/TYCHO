@@ -144,7 +144,7 @@ TYCHO can teach several courses. Each person sees only the courses whose access 
 |---|---|---|
 | `aersp450` | Orbit and Attitude Dynamics | Private upload with Professor Eapen's textbook, Kluever, and Schaub & Junkins. Until it is uploaded, the public files beside `index.html` (the last two books only) |
 | `spcv` | Signals and Vision for Aerospace | Private upload with Professor Eapen's book |
-| `mca` | Modern Computational Astrodynamics | Private, not added yet |
+| `mca` | Modern Computational Astrodynamics | Private upload with Professor Eapen's book |
 
 `tycho-courses.js` holds each course's name, sources, search words and teaching examples. It is public, so it must never contain notes, book text or solutions. Each course's material is `textbook_chunks.json`, `course_scope.json`, `question_bank.json` and, if its book has pictures, `figures.json`, stored in the relay under the course id (see [relay/README.md](relay/README.md)). When AERSP 450's files include Professor Eapen's book, TYCHO prefers its notation, and says so in its instructions. Until a new course's files are there, TYCHO tells students that the course is not ready and does not answer from general knowledge.
 
