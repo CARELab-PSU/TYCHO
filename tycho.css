@@ -389,9 +389,31 @@ mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: h
 .msg-meta { padding: 3px 6px 0; font-size: 13px; color: var(--ink-2); text-shadow: 0 1px 5px rgba(4, 13, 36, .8); }
 
 .mode-badge { margin-bottom: 6px; font-size: 13px; font-weight: 500; color: var(--accent); }
-.mode-badge.socratic { color: var(--warm); }
 .mode-badge.guided { color: var(--accent); }
 .mode-badge.conceptual { color: var(--good); }
+
+.book-figure { margin: 14px 0 0; }
+.figure-open {
+  display: grid; place-items: center;
+  width: 100%; max-width: 640px; padding: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: #fff; color: #1b2a41;
+  font: inherit; cursor: zoom-in;
+}
+.figure-open img { display: block; width: 100%; }
+.figure-open span { padding: 12px; }
+.figure-open:focus-visible, .figure-close:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.book-figure figcaption { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.figure-dialog {
+  margin: auto; padding: 14px; max-width: min(1340px, 96vw); max-height: 94vh; overflow: auto;
+  border: 0; border-radius: var(--r-sm); background: #fff; cursor: zoom-out;
+}
+.figure-dialog::backdrop { background: rgba(3, 10, 30, .82); }
+.figure-dialog img { display: block; margin: 0 auto; max-width: 100%; max-height: calc(94vh - 84px); }
+.figure-close {
+  display: block; margin: 12px auto 0; padding: 9px 22px;
+  border: 0; border-radius: 999px; background: #1e407c; color: #fff; font: inherit; cursor: pointer;
+}
 
 .sources-line {
   margin-top: 14px;

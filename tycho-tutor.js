@@ -13,16 +13,39 @@ const TychoTutor = (() => {
   const vec = v => isVector(v) ? v : fail("a vector was expected");
   const mat = v => isMatrix(v) ? v : fail("a matrix was expected");
   const map = (v, fn) => Array.isArray(v) ? v.map(x => map(x, fn)) : fn(v);
-  const dot = (a, b) => a.length === b.length ? a.reduce((s, x, i) => s + num(x) * num(b[i]), 0) : fail("sizes do not match");
+  const dot = (a, b) => a.length === b.length ? a.reduce((s, x, i) => add(s, multiply(x, b[i]), 1), 0) : fail("sizes do not match");
   const transpose = m => mat(m)[0].map((_, j) => m.map(row => row[j]));
+
+  // A complex number is { re, im }. One with no imaginary part goes back to being a plain number.
+  const isComplex = v => typeof v === "object" && v !== null && !Array.isArray(v);
+  const re = v => isComplex(v) ? v.re : num(v);
+  const im = v => isComplex(v) ? v.im : 0;
+  const magnitude = v => Math.hypot(re(v), im(v));
+  function complex(x, y) {
+    const tiny = 1e-13 * Math.hypot(x, y);      // what rounding leaves behind, as in exp(j*pi)
+    return Math.abs(y) <= tiny ? x : { re: Math.abs(x) <= tiny ? 0 : x, im: y };
+  }
+  const times = (a, b) => typeof a === "number" && typeof b === "number" ? a * b
+    : complex(re(a) * re(b) - im(a) * im(b), re(a) * im(b) + im(a) * re(b));
+  const over = (a, b) => typeof a === "number" && typeof b === "number" ? a / b
+    : map(times(a, complex(re(b), -im(b))), x => typeof x === "number" ? x / magnitude(b) ** 2 : complex(x.re / magnitude(b) ** 2, x.im / magnitude(b) ** 2));
+  const expComplex = v => typeof v === "number" ? Math.exp(v) : complex(Math.exp(v.re) * Math.cos(v.im), Math.exp(v.re) * Math.sin(v.im));
+  function raise(base, exponent) {
+    if (!isComplex(base)) return isComplex(exponent) ? expComplex(times(Math.log(base), exponent)) : Math.pow(num(base), exponent);
+    if (!Number.isInteger(exponent) || Math.abs(exponent) > 64) fail("a complex number needs a whole-number power");
+    let value = 1;
+    for (let i = 0; i < Math.abs(exponent); i++) value = times(value, base);
+    return exponent < 0 ? over(1, value) : value;
+  }
 
   function add(a, b, sign) {
     if (Array.isArray(a) !== Array.isArray(b) || (Array.isArray(a) && a.length !== b.length)) fail("sizes do not match");
-    return Array.isArray(a) ? a.map((x, i) => add(x, b[i], sign)) : a + sign * b;
+    return Array.isArray(a) ? a.map((x, i) => add(x, b[i], sign))
+      : typeof a === "number" && typeof b === "number" ? a + sign * b : complex(re(a) + sign * re(b), im(a) + sign * im(b));
   }
   function multiply(a, b) {
-    if (typeof a === "number") return map(b, x => a * x);
-    if (typeof b === "number") return map(a, x => x * b);
+    if (!Array.isArray(a)) return map(b, x => times(a, x));
+    if (!Array.isArray(b)) return map(a, x => times(x, b));
     if (isMatrix(a) && isVector(b)) return a.map(row => dot(row, b));
     if (isMatrix(a) && isMatrix(b)) return a.map(row => transpose(b).map(col => dot(row, col)));
     return fail("use dot(a,b) or cross(a,b) for two vectors");
@@ -31,6 +54,26 @@ const TychoTutor = (() => {
     if (mat(m).length !== m[0].length || m.length > 4) fail("det needs a square matrix, 4 by 4 at most");
     if (m.length === 1) return m[0][0];
     return m[0].reduce((s, x, j) => s + (j % 2 ? -1 : 1) * x * det(m.slice(1).map(row => row.filter((_, k) => k !== j))), 0);
+  }
+  function inverse(m) {
+    const d = det(m);
+    if (Math.abs(d) < 1e-14) fail("the matrix has no inverse");
+    if (m.length === 1) return [[1 / d]];
+    const minor = (i, j) => m.filter((_, a) => a !== i).map(row => row.filter((_, b) => b !== j));
+    return m.map((row, i) => row.map((_, j) => ((i + j) % 2 ? -1 : 1) * det(minor(j, i)) / d));
+  }
+  const total = v => vec(v).reduce((s, x) => add(s, x, 1), 0);
+  const mean = v => over(total(v), v.length);
+  const variance = v => v.length > 1 ? vec(v).reduce((s, x) => s + (num(x) - mean(v)) ** 2, 0) / (v.length - 1) : fail("var needs two or more values");
+  const convolve = (a, b) => Array.from({ length: vec(a).length + vec(b).length - 1 }, (_, n) =>
+    a.reduce((s, x, m) => b[n - m] === undefined ? s : add(s, times(x, b[n - m]), 1), 0));
+  const fourier = (v, sign) => vec(v).map((_, m) => v.reduce((s, x, n) =>
+    add(s, times(x, expComplex(complex(0, sign * 2 * Math.PI * ((m * n) % v.length) / v.length))), 1), 0));
+  function eigenvalues(m) {
+    if (mat(m).length !== 2 || m[0].length !== 2) fail("eig works for 2 by 2 matrices only");
+    const half = (num(m[0][0]) + num(m[1][1])) / 2;
+    const root = half ** 2 - det(m);
+    return root < 0 ? fail("the eigenvalues are not real") : [half + Math.sqrt(root), half - Math.sqrt(root)];
   }
   // Eccentric or hyperbolic anomaly from mean anomaly, in radians.
   function kepler(M, e) {
@@ -48,7 +91,7 @@ const TychoTutor = (() => {
 
   const wrap = fn => v => map(v, x => fn(num(x)));
   const FUNCTIONS = {
-    sqrt: wrap(Math.sqrt), abs: wrap(Math.abs), exp: wrap(Math.exp), ln: wrap(Math.log), log: wrap(Math.log),
+    sqrt: wrap(Math.sqrt), abs: v => map(v, magnitude), exp: v => map(v, expComplex), ln: wrap(Math.log), log: wrap(Math.log),
     log10: wrap(Math.log10), sin: wrap(Math.sin), cos: wrap(Math.cos), tan: wrap(Math.tan),
     asin: wrap(Math.asin), acos: wrap(Math.acos), atan: wrap(Math.atan),
     sinh: wrap(Math.sinh), cosh: wrap(Math.cosh), tanh: wrap(Math.tanh),
@@ -58,14 +101,21 @@ const TychoTutor = (() => {
     deg: wrap(x => x / DEG), rad: wrap(x => x * DEG),
     atan2: (y, x) => Math.atan2(num(y), num(x)), atan2d: (y, x) => Math.atan2(num(y), num(x)) / DEG,
     mod: (a, b) => ((num(a) % num(b)) + b) % b,
-    min: (...v) => Math.min(...v.map(num)), max: (...v) => Math.max(...v.map(num)),
-    norm: v => Math.hypot(...vec(v)), unit: v => map(vec(v), x => x / Math.hypot(...v)),
+    min: (...v) => Math.min(...v.flat().map(num)), max: (...v) => Math.max(...v.flat().map(num)),
+    real: v => map(v, re), imag: v => map(v, im), conj: v => map(v, x => complex(re(x), -im(x))),
+    angle: v => map(v, x => Math.atan2(im(x), re(x))), angled: v => map(v, x => Math.atan2(im(x), re(x)) / DEG),
+    fft: v => fourier(v, -1), ifft: v => map(fourier(v, 1), x => over(x, v.length)),
+    sum: v => total(v), mean, var: variance, std: v => Math.sqrt(variance(v)), conv: (a, b) => convolve(a, b),
+    // Lags run from -(length of g - 1) to (length of f - 1), and a positive lag means that f is late.
+    xcorr: (f, g) => convolve(f, vec(g).map(x => complex(re(x), -im(x))).reverse()),
+    inv: inverse, eig: eigenvalues,
+    norm: v => Math.hypot(...vec(v).map(magnitude)), unit: v => map(vec(v), x => x / Math.hypot(...v)),
     dot: (a, b) => dot(vec(a), vec(b)),
     cross: (a, b) => vec(a).length === 3 && vec(b).length === 3
       ? [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] : fail("cross needs two 3-vectors"),
     transpose, det, trace: m => mat(m).reduce((s, row, i) => s + row[i], 0), kepler
   };
-  const CONSTANTS = { pi: Math.PI };
+  const CONSTANTS = { pi: Math.PI, j: { re: 0, im: 1 } };
 
   function tidyMath(text) {
     return text.replace(/[\u2212\u2013]/g, "-").replace(/[\u00d7\u00b7]/g, "*").replace(/\u00f7/g, "/")
@@ -95,16 +145,16 @@ const TychoTutor = (() => {
       }
       return value;
     }
-    const divide = (a, b) => num(b) === 0 ? fail("division by zero") : map(a, x => x / b);
+    const divide = (a, b) => magnitude(b) === 0 ? fail("division by zero") : map(a, x => over(x, b));
     function signed() {
       let sign = 1;
       while (tokens[at] === "-" || tokens[at] === "+") if (tokens[at++] === "-") sign = -sign;
       const value = power();
-      return sign === 1 ? value : map(value, x => -x);
+      return sign === 1 ? value : map(value, x => times(-1, x));
     }
     function power() {
       const base = atom();
-      return take("^") ? Math.pow(num(base), num(signed())) : base;
+      return take("^") ? raise(base, signed()) : base;
     }
     function list(close) {
       const items = [];
@@ -116,11 +166,11 @@ const TychoTutor = (() => {
     function atom() {
       const token = tokens[at++];
       if (token === undefined) fail("the expression is incomplete");
-      if (/^[\d.]/.test(token)) return Number(token);
+      if (/^[\d.]/.test(token)) return take("j") ? complex(0, Number(token)) : Number(token);   // 2j
       if (token === "(") { const value = sum(); need(")"); return value; }
       if (token === "[") {
         const items = list("]");
-        if (!items.length || items.length > 9) fail("a vector needs 1 to 9 entries");
+        if (!items.length || items.length > 16) fail("a vector needs 1 to 16 entries");
         if (items.some(x => Array.isArray(x)) && !items.every(x => isVector(x) && x.length === items[0].length)) fail("matrix rows differ in length");
         return items;
       }
@@ -128,23 +178,36 @@ const TychoTutor = (() => {
         if (Object.hasOwn(variables, token)) return variables[token];
         if (take("(")) {
           const fn = Object.hasOwn(FUNCTIONS, token) ? FUNCTIONS[token] : fail(`unknown function ${token}`);
+          const from = at;
           const values = list(")");
+          // sin(delta_i/2) with delta_i = 11.5 is an angle in degrees given to a function in radians.
+          const inside = tokens.slice(from, at - 1);
+          if (/^(?:sin|cos|tan)$/.test(token) && /^-?[A-Za-z_]\w*(?:[*/][\d.]+)?$/.test(inside.join("")) &&
+              Math.abs(evaluate(inside.find(part => /^[A-Za-z_]/.test(part)), variables)) > 2 * Math.PI) {
+            fail(`the angle looks like degrees, so use ${token}d`);
+          }
           // A stray comma, as in sqrt(398,600), must not pass as a second value.
           if (fn.length ? values.length !== fn.length : !values.length) fail(`${token} got ${values.length} values`);
           return fn(...values);
         }
-        return Object.hasOwn(CONSTANTS, token) ? CONSTANTS[token] : fail(`${token} has no value`);
+        if (Object.hasOwn(CONSTANTS, token)) return CONSTANTS[token];
+        if (token === "e" && tokens[at] === "^") fail("write exp(...) for powers of e");
+        // "deltai" after "delta_i=..." is the same name written two ways, unless two names fit.
+        const plain = name => name.replace(/_/g, "").toLowerCase();
+        const similar = Object.keys(variables).filter(name => plain(name) === plain(token));
+        return similar.length === 1 ? variables[similar[0]] : fail(`${token} has no value`);
       }
       return fail(`"${token}" is not understood`);
     }
 
     const value = sum();
     if (at < tokens.length) fail(`"${tokens[at]}" was not expected`);
-    map(value, x => Number.isFinite(x) ? x : fail("the result is not a real number"));
+    map(value, x => Number.isFinite(re(x)) && Number.isFinite(im(x)) ? x : fail("the result is not a real number"));
     return value;
   }
 
-  const show = v => Array.isArray(v) ? `[${v.map(show).join(", ")}]` : String(Number(v.toPrecision(8)));
+  const show = v => Array.isArray(v) ? `[${v.map(show).join(", ")}]`
+    : isComplex(v) ? `${show(v.re)}${v.im < 0 ? "-" : "+"}${show(Math.abs(v.im))}j` : String(Number(v.toPrecision(8)));
 
   // Works through "a = 6678; v = sqrt(398600/a)". A bad line reports its problem and the rest still run.
   function calculate(source) {
@@ -188,14 +251,18 @@ Rules:
 - Choose the method the problem calls for. Think about which orbit, radius, frame, sign and unit applies before you write.
 - Give each result a descriptive name, in the unit the student used.
 - In orbit problems, unless the problem says otherwise: Earth mu=398600 km^3/s^2 and radius 6378 km. An altitude is not a radius.
+- Only calculate. Leave out conditions and comparisons such as if, < or >: the values are compared for you.
+- Spell each name the same way every time.
 - One assignment per step, separated by semicolons. Plain numbers and * / ^ ( ). Write every multiplication sign. No LaTeX, no comments, no units.
-- Available: sqrt, exp, ln, log10, abs, min, max, mod; sin, cos, tan, asin, acos, atan, atan2 in radians; sind, cosd, tand, asind, acosd, atand, atan2d in degrees; sinh, cosh, tanh, asinh, acosh, atanh; vectors [1,2,3] with dot, cross, norm, unit; matrices [[1,0],[0,1]] with *, transpose, det, trace; kepler(M,e) gives the anomaly in radians.
+- Available: sqrt, exp, ln, log10, abs, min, max, mod; sin, cos, tan, asin, acos, atan, atan2 in radians; sind, cosd, tand, asind, acosd, atand, atan2d in degrees; sinh, cosh, tanh, asinh, acosh, atanh; vectors [1,2,3] with dot, cross, norm, unit; matrices [[1,0],[0,1]] with *, transpose, det, trace, inv, eig (2 by 2); lists with sum, mean, var, std, conv(f,h), xcorr(f,g), fft, ifft; complex numbers such as 3+2j with abs, angle, angled (degrees), real, imag, conj; kepler(M,e) gives the anomaly in radians.
+- Write powers of e as exp(...). A decibel value is 10*log10 of a power ratio, or 20*log10 of an amplitude ratio.
 
 If the student states no result of their own (for example, they only paste a problem or repeat given data), or the conversation does not hold the data needed, reply with exactly: NONE`;
 
   // Numbers that could be results: not exponents, subscripts, list numbers, or problem and section numbers.
   function statedNumbers(text) {
     const cleaned = tidyMath(String(text || ""))
+      .replace(/\b(real|imaginary) parts?\b/gi, "$1 value")       // not "part 2" of a problem
       .replace(/\b(?:problems?|prob|questions?|exercises?|examples?|sections?|sec|chapters?|ch|figures?|fig|eqs?|equations?|parts?|steps?|hw|homework|pages?|p)\b\.?\s*#?\(?\d+(?:\.\d+)*\)?/gi, " ")
       .replace(/\u00a7\s*[\d.]+/g, " ")
       .replace(/^\s*\d+[.)]\s+/gm, " ")
@@ -212,18 +279,30 @@ If the student states no result of their own (for example, they only paste a pro
       statedNumbers(earlierStudentText).length > 0;
   }
 
-  // Compared in code, so no model has to judge whether two numbers agree.
-  function compareNumbers(text, results) {
+  // A line such as better=if(a<b,"single","double") is a verdict, not a calculation. The values it
+  // compares are already there, so it is dropped instead of being reported as an error.
+  function runCheck(answer) {
+    const steps = calculatorRequest(answer).split(";").filter(step => !/\bif\s*\(|[<>?"\u2264\u2265]|==/.test(step));
+    return calculate(steps.join(";"));
+  }
+
+  // Compared in code, so no model has to judge whether two numbers agree. `confirmed` holds the
+  // numbers already found right in this chat, as { text, name }.
+  function compareNumbers(text, results, confirmed = []) {
     const computed = results.filter(result => result.ok).flatMap(result => {
       const [, name, right] = /^([^=\s]+)\s*=\s*(.*)$/.exec(result.line) || [null, result.line, ""];
-      return [result.value].flat(2).map(value => ({ name, value, given: /^-?[\d.]+(?:e[+-]?\d+)?$/i.test(right) }));
+      return [result.value].flat(2).flatMap(value => !isComplex(value) ? { name, value }
+        : [{ name: `the real part of ${name}`, value: value.re }, { name: `the imaginary part of ${name}`, value: value.im },
+          { name: `the magnitude of ${name}`, value: magnitude(value) }]).map(item => ({ ...item, given: /^-?[\d.]+(?:e[+-]?\d+)?$/i.test(right) }));
     });
     const inputs = new Set(results.flatMap(result => statedNumbers(result.line).map(entry => entry.value)));
     const scales = [[1, ""], [1000, " in units 1000 times smaller"], [0.001, " in units 1000 times larger"],
       [1 / DEG, " in degrees"], [DEG, " in radians"]];
     return statedNumbers(text).map(entry => {
       for (const [scale, note] of scales) {
-        for (const item of computed) {
+        // Closest first: two computed values can both be within the tolerance.
+        const nearest = [...computed].sort((a, b) => Math.abs(entry.value - a.value * scale) - Math.abs(entry.value - b.value * scale));
+        for (const item of nearest) {
           const target = item.value * scale;
           const size = Math.abs(target);
           const decimals = (/\.(\d+)/.exec(entry.text)?.[1] || "").length;
@@ -233,24 +312,34 @@ If the student states no result of their own (for example, they only paste a pro
           if (Math.abs(entry.value - target) <= tolerance) return { ...entry, status: item.given ? "given" : "agrees", name: item.name, note };
         }
       }
+      const before = confirmed.find(item => Number(item.text) === entry.value);
+      if (before) return { ...entry, status: "agrees", name: before.name, note: "" };
       return { ...entry, status: inputs.has(entry.value) ? "given" : "unmatched", name: "", note: "" };
     });
   }
 
+  function confirmedNote(confirmed) {
+    return confirmed.length
+      ? `FOUND RIGHT EARLIER IN THIS CHAT: ${confirmed.map(item => `the student's ${item.text} is ${item.name}`).join("; ")}. These are settled. Do not ask the student to work them out, complete or check them again.\n`
+      : "";
+  }
+
   // What the reply writer is told. Empty when nothing could be worked out.
-  function checkReport(text, results) {
+  function checkReport(text, results, confirmed = []) {
     if (!results.some(result => result.ok)) return "";
-    const compared = compareNumbers(text, results);
+    const compared = compareNumbers(text, results, confirmed);
     const agrees = compared.filter(entry => entry.status === "agrees");
     const unmatched = compared.filter(entry => entry.status === "unmatched");
     return "[PRIVATE CHECK OF THE STUDENT'S NUMBERS, not written by the student]\n" +
       results.map(result => result.text).join("\n") + "\n" +
       (agrees.length ? `AGREES: ${agrees.map(entry => `the student's ${entry.text} is ${entry.name}${entry.note}`).join("; ")}.\n` : "") +
       (unmatched.length ? `No calculated value matches: ${unmatched.map(entry => entry.text).join(", ")}.\n` : "") +
+      confirmedNote(confirmed) +
       "How to use this:\n" +
       "- A number that agrees is RIGHT, provided the name is the quantity the student means. Say so in your first sentence, and do not ask the student to recheck, re-derive or justify it.\n" +
       "- A number with no match may be given data, the result of another valid method, or a mistake. Call it wrong only if the calculation covers that same quantity and you can name the mistake. Otherwise ask how they got it, without hinting that it is wrong.\n" +
-      "- When you compare options, rely on these values and not on your impression.\n" +
+      "- When you compare options, rely on these values and on numbers found right earlier, not on your impression. If the student's conclusion follows from them, say that the conclusion is right too, and do not ask for more work before accepting it.\n" +
+      "- A line that could not be worked out says nothing about the student's work. Do not raise doubts because of it.\n" +
       "- Do not mention this check, and do not reveal any calculated value the student has not already stated.";
   }
 
@@ -380,7 +469,7 @@ If the student states no result of their own (for example, they only paste a pro
 
   return {
     useCourse, calculate, calculatorRequest, withoutCalculatorLines, checkCitations,
-    CHECK_PROMPT, needsNumberCheck, compareNumbers, checkReport,
+    CHECK_PROMPT, needsNumberCheck, runCheck, compareNumbers, confirmedNote, checkReport,
     judgeMessage, ReplyError, retryDelay, failureMessage
   };
 })();

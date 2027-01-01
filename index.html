@@ -39,7 +39,7 @@ MathJax = {
            onkeydown="if(event.key==='Enter')checkGate()">
     <button class="gate-btn" onclick="checkGate()">Sign in</button>
     <div class="gate-err" id="gate-err"></div>
-    <div class="gate-hint">Your instructor gives you the ID and password. TYCHO saves a log of each study session, without your name or ID.</div>
+    <div class="gate-hint">Your instructor gives you the ID and password. TYCHO saves your chats for your instructor, without your name or ID.</div>
   </div>
 </div>
 
@@ -53,8 +53,8 @@ MathJax = {
       and your quiz and flashcard activity.
     </div>
     <ul class="consent-list">
-      <li>Your instructor uses the logs to improve TYCHO and to see where students get stuck.</li>
-      <li><b>Your name and access ID are not added to the log.</b> Your ID is only used to check that you may sign in and to limit daily use.</li>
+      <li>Chats are saved as you go, in a private database that your instructor runs on Cloudflare. Your instructor reads them to improve TYCHO and to see where students get stuck.</li>
+      <li><b>Your name and access ID are not added to the log.</b> Each session gets a random code instead. Your ID is only used to check that you may sign in and to limit daily use.</li>
       <li>The log includes whatever you type, so leave out names, ID numbers and anything private.</li>
       <li>Your messages are answered by Penn State’s AI service.</li>
     </ul>
@@ -174,7 +174,6 @@ MathJax = {
       <div class="mode-pill">
         <label class="mode-label" for="mode-select">Mode</label>
         <select id="mode-select" onchange="onModeChange()">
-          <option value="socratic">Full Socratic</option>
           <option value="guided" selected>Guided Hints</option>
           <option value="conceptual">Conceptual Only</option>
         </select>
@@ -304,15 +303,14 @@ const PROVIDERS = {
 };
 
 // ══════════════════ SESSION LOGS ══════════════════
-// Logs go through the relay, which holds the storage address (LOG_URL in relay/README.md).
-// Never put that address in this file: anyone could read it and send made-up logs.
+// Logs go to the relay, which keeps them in the instructor's own database (relay/README.md).
 const SUBMISSION_ENDPOINT = RELAY_ON ? RELAY_URL + '/log' : '';
-const NOTICE_VERSION = '2026.12-notice-2';
+const NOTICE_VERSION = '2026.12-notice-3';
 let collectionConsent = false;      // true once the student acknowledges the notice this session
 let consentElapsedMs = null;
 
 // ── State ──
-const APP_VERSION = '2026.12.31-courses-2';
+const APP_VERSION = '2027.01.01-books-5';
 const LOG_SCHEMA_VERSION = '1.2';
 const CONTEXT_WINDOW_MESSAGES = 16;
 const SUMMARY_BATCH_MESSAGES = 4;
@@ -340,10 +338,18 @@ let summarizedMessageCount = 0;
 let summaryUpdatePromise = null;
 let lastTextbookQuery = '';
 let currentProblem = null;    // the numbered textbook problem this conversation is about
+let confirmedNumbers = [];    // the student's results already found right, as { text, name }
 let retrievalLoading = null;
 const MAX_CALCULATOR_ROUNDS = 2;
 const experienceEvents = [];
 const logSessionId = makeSessionId();
+// How far the log has been sent (see sendLog). Up here because events are logged from the start.
+let logEventsPacked = 0;
+let logParts = [];                // packed and not yet saved
+let nextLogPart = 0;
+let logTimer = null;
+let logSending = false;
+let logWait = 2000;
 const logSessionStarted = performance.now();
 let logSequence = 0;
 
@@ -375,19 +381,49 @@ function restoreSignIn() {
   } catch (e) {}
 }
 // Fetches a private course file, such as relayCourseFile('spcv', 'question_bank.json').
+// The relay keeps a file compressed and in numbered pieces, because its database limits their size.
 async function relayCourseFile(course, name) {
+  const data = await (await relayFileRequest({ course, name })).json();
+  if (!data.pieces) return data;
+  const pieces = await Promise.all(Array.from({ length: data.pieces }, async (_, piece) =>
+    (await relayFileRequest({ course, name, version: data.version, piece })).text()));
+  const bytes = Uint8Array.from(atob(pieces.join('')), char => char.charCodeAt(0));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+}
+async function relayFileRequest(body) {
   const res = await fetch(RELAY_URL + '/file', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${relayToken}` },
-    body: JSON.stringify({ course, name })
+    body: JSON.stringify(body)
   });
-  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
     const err = new Error(data.error?.message || `The course file could not be loaded (${res.status}).`);
     err.status = res.status;
     throw err;
   }
-  return data;
+  return res;
+}
+// Pictures from the instructor's books. Each is one piece of the private file figures.json and is
+// fetched only when a reply shows it.
+let figureVersion = null;
+const figurePictures = new Map();   // piece number -> promise of an address for <img>
+async function fetchFigure(piece) {
+  figureVersion ||= relayFileRequest({ course: courseId, name: 'figures.json' }).then(res => res.json()).then(data => data.version);
+  const version = await figureVersion;
+  const text = await (await relayFileRequest({ course: courseId, name: 'figures.json', version, piece })).text();
+  return URL.createObjectURL(new Blob([Uint8Array.from(atob(text), char => char.charCodeAt(0))], { type: 'image/webp' }));
+}
+function figurePicture(piece) {
+  if (!figurePictures.has(piece)) {
+    figurePictures.set(piece, fetchFigure(piece).catch(error => {
+      figurePictures.delete(piece);
+      figureVersion = null;   // the files may have been uploaded again since
+      if (error.status === 401) endSignIn();
+      throw error;
+    }));
+  }
+  return figurePictures.get(piece);
 }
 function usingRelay() { return !!PROVIDERS[provider].relay; }
 function providerReady() { return usingRelay() ? !!relayToken : !!apiKey; }
@@ -459,6 +495,7 @@ function logEvent(type, details = {}) {
     type,
     details: sanitizeLogValue(details)
   });
+  scheduleLog();
 }
 
 function onModeChange() {
@@ -728,6 +765,7 @@ function loadCourseMaterial() {
       badge.classList.add('ok');
       badge.title = `TYCHO can search the ${noun}`;
       const loadedScope = TychoRAG.getScope();
+      TychoCourses.useMaterial(course(), loadedScope);
       logEvent('retrieval_index_ready', {
         scope_version: loadedScope?.version || 'unknown',
         scope_authority: loadedScope?.authority || 'unknown'
@@ -786,7 +824,7 @@ async function relayLogin(id, password) {
     relayCourses = data.courses || [];
     sessionStorage.setItem('tycho_sign_in', JSON.stringify({ url: RELAY_URL, token: relayToken, expires: data.expires, courses: relayCourses }));
     document.getElementById('gate-id').value = '';
-    flushPendingSubmission();
+    sendEarlierLogs();
     err.textContent = '';
     document.getElementById('gate').classList.add('hidden');
     if (!collectionConsent) showConsent();
@@ -813,7 +851,7 @@ window.onload = () => {
     openCourse();
   }
   // Retry an unsent log from a previous session (safe: receiver de-dupes by session id).
-  flushPendingSubmission();
+  sendEarlierLogs();
   // Populate provider dropdown from registry
   const sel = document.getElementById('provider-select');
   for (const [id, cfg] of Object.entries(PROVIDERS)) {
@@ -948,8 +986,14 @@ function getMode() {
   return document.getElementById('mode-select').value;
 }
 
+// Sessions saved while TYCHO still had a third, questions-only mode open in Guided Hints.
+function currentMode(mode) {
+  if (mode === 'socratic') return 'guided';
+  return ['guided', 'conceptual'].includes(mode) ? mode : undefined;
+}
+
 function getModeLabel(mode) {
-  const labels = { socratic: 'Full Socratic', guided: 'Guided Hints', conceptual: 'Conceptual Only' };
+  const labels = { guided: 'Guided Hints', conceptual: 'Conceptual Only' };
   return labels[mode] || mode;
 }
 
@@ -961,7 +1005,7 @@ function timestamp() {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function addMessage(role, content, mode) {
+function addMessage(role, content, mode, figures) {
   const chatArea = document.getElementById('chat-area');
   const welcome = document.getElementById('welcome');
   if (welcome) welcome.remove();
@@ -986,6 +1030,7 @@ function addMessage(role, content, mode) {
   const contentDiv = document.createElement('div');
   contentDiv.innerHTML = formatContent(content);
   bubble.appendChild(contentDiv);
+  addFigures(bubble, figures);
 
   const meta = document.createElement('div');
   meta.className = 'msg-meta';
@@ -1072,6 +1117,73 @@ function escapeHtml(value) {
   })[ch]);
 }
 
+// ── Figures from the course book ──
+const MAX_FIGURES = 2;
+
+// The figures a reply names, out of those TYCHO was told about. One shown in the last few
+// replies is not shown again unless the student asks for it.
+function figuresForReply(reply, offered, question) {
+  const earlier = conversationHistory.filter(m => m.role === 'assistant').flatMap(m => m.figures || []);
+  const allowed = new Set([...offered.map(figure => figure.id), ...earlier]);
+  const recent = /\b(?:fig(?:ure|s?\.)?|picture|diagram|drawing|show)\b/i.test(question) ? []
+    : conversationHistory.filter(m => m.role === 'assistant').slice(-3).flatMap(m => m.figures || []);
+  return TychoRAG.figuresNamed(reply).map(figure => figure.id)
+    .filter(id => allowed.has(id) && !recent.includes(id)).slice(0, MAX_FIGURES);
+}
+
+function addFigures(bubble, ids) {
+  for (const id of ids || []) {
+    const figure = RELAY_ON && TychoRAG.getFigure(id);
+    if (figure) bubble.appendChild(figureCard(figure));
+  }
+}
+
+function figureCard(figure) {
+  const card = document.createElement('figure');
+  card.className = 'book-figure';
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'figure-open';
+  open.setAttribute('aria-label', `Enlarge Figure ${figure.number}`);
+  open.style.aspectRatio = `${figure.width} / ${figure.height}`;
+  const picture = document.createElement('img');
+  picture.alt = `Figure ${figure.number}: ${figure.caption.replace(/\\[()]/g, '')}`;
+  const status = document.createElement('span');
+  status.setAttribute('role', 'status');
+  open.appendChild(status);
+  const load = async () => {
+    status.textContent = 'Loading the figure…';
+    try {
+      picture.src = await figurePicture(figure.piece);
+      open.replaceChildren(picture);
+      open.onclick = () => enlargeFigure(picture);
+    } catch (error) {
+      status.textContent = 'The figure could not be loaded. Press to try again.';
+      open.onclick = load;
+    }
+  };
+  load();
+  const caption = document.createElement('figcaption');
+  caption.innerHTML = formatContent(`**Figure ${figure.number}.** ${figure.caption}`);
+  card.append(open, caption);
+  return card;
+}
+
+function enlargeFigure(picture) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'figure-dialog';
+  dialog.setAttribute('aria-label', picture.alt.split(':')[0]);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'figure-close';
+  close.textContent = 'Close';
+  dialog.append(picture.cloneNode(), close);
+  dialog.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
 function addThinking() {
   const chatArea = document.getElementById('chat-area');
   const row = document.createElement('div');
@@ -1107,11 +1219,12 @@ function isTextbookIndependentMessage(text) {
 function gatherTextbookContext(text) {
   const continuing = conversationHistory.some(m => m.role === 'assistant' && !m.local_guard);
   const contentWords = TychoRAG.searchTokens(text).filter(word => /[a-z]{3,}/.test(word));
-  const named = TychoRAG.findProblem(text);
+  const named = TychoRAG.findProblem(text) || TychoRAG.switchBook(currentProblem, text);
+  if (named && currentProblem && named.id !== currentProblem.id) confirmedNumbers = [];
   if (named) currentProblem = named;
 
   let rag = TychoRAG.retrieve(text, 4);
-  const namesSection = /(?:\bsections?|\bsec\.?|§)\s*\d/i.test(text);
+  const namesSection = /(?:\bsections?|\bsec\.?|§)\s*\d/i.test(text) || TychoRAG.figuresNamed(text).length > 0;
   const matched = rag.sections.length > 0;
   if (matched && !(continuing && contentWords.length < 3 && !named && !namesSection)) {
     lastTextbookQuery = text;
@@ -1139,15 +1252,23 @@ function textbookNote(rag, decision, matched) {
     if (problem.related) note += `It refers to Problem ${problem.related.number}: ${problem.related.text}\n`;
     note += problem.partial
       ? `The full statement of Problem ${problem.number} is not available to you. Do not guess it: ask the student to paste it unless they already have.\n`
+      : problem.book === 'Eapen' ? 'Figures are not included.\n'
       : 'Figures are not included, and decimal points or minus signs may be missing from the scan. If a value looks wrong, trust the student\'s copy.\n';
+    for (const other of problem.alternatives || []) {
+      note += `${other.book} also has a Problem ${problem.number}: "${other.text.slice(0, 200)}..." The student did not name a book. If their words do not show which one they mean, ask before helping.\n`;
+    }
     note += `A problem number is not a section number: Problem ${problem.number} has nothing to do with Section ${problem.number}. If the student has moved on to something else, ignore this problem.`;
   }
   note += rag.sections.length
     ? `\n\n== SECTIONS YOU MAY CITE IN THIS REPLY ==\n${rag.sections.join('\n')}\nCite no other section number.`
     : '\n\n== SECTIONS YOU MAY CITE IN THIS REPLY ==\nNone. Do not give any section number.';
+  if (rag.figures?.length && RELAY_ON) {
+    note += `\n\n== FIGURES YOU CAN SHOW ==\n${rag.figures.map(figure => `Figure ${figure.number} (${TychoRAG.bookName(figure.book)}): ${figure.caption}`).join('\n')}\n` +
+      'The page puts the picture of any of these under your reply when you write its number, such as "Figure ' + rag.figures[0].number + '". Name one when seeing it would help the student, or when they ask for it, and no more than two. If none helps, name none. You cannot see the pictures: say only what the caption and the excerpts say.';
+  }
   if (decision.reason === 'course_topic_without_section') {
     note += course().sourceNoun === 'textbook'
-      ? '\n\nThis is a course topic, but neither textbook has a section on it. Say so in one sentence, point the student to the lecture notes, and help with the related textbook material. Do not teach the topic from outside knowledge.'
+      ? `\n\nThis is a course topic, but no section on it was found in ${course().sourcesPlural}. Say so in one sentence, point the student to the lecture notes, and help with the related textbook material. Do not teach the topic from outside knowledge.`
       : '\n\nThis is a course topic, but no section of the course notes was found for it. Say so in one sentence, suggest asking the instructor, and help with the related material in the notes. Do not teach the topic from outside knowledge.';
   } else if (!matched) {
     note += `\n\nNo textbook section matched this message by itself. If it answers your last question, shows the student\'s work or continues the discussion, carry on normally. If it starts a new subject outside ${course().sourcesPlural}, decline in one friendly sentence. If it is an opening message that does not say what they are working on, ask which topic or problem it is about.`;
@@ -1162,11 +1283,12 @@ async function checkStudentNumbers(history, onRetry) {
   const latest = textOf(history.at(-1));
   const earlier = history.slice(-9, -1);
   if (!TychoTutor.needsNumberCheck(latest, earlier.filter(m => m.role === 'user').map(textOf).join('\n'))) {
-    return { calculations: [], report: '' };
+    return { calculations: [], report: '', confirmed: [] };
   }
   const unchecked = {
     calculations: [],
-    report: '[PRIVATE NOTE, not written by the student] Any numbers in this message have not been checked. Do not say that a number is wrong or looks off unless you can name the mistake in the method. Otherwise ask how the student got it.'
+    confirmed: [],
+    report: TychoTutor.confirmedNote(confirmedNumbers) + '[PRIVATE NOTE, not written by the student] Any numbers in this message have not been checked. Do not say that a number is wrong or looks off unless you can name the mistake in the method. Otherwise ask how the student got it.'
   };
   const problem = currentProblem;
   const given = problem?.text
@@ -1174,20 +1296,26 @@ async function checkStudentNumbers(history, onRetry) {
       (problem.related ? `PROBLEM ${problem.related.number}:\n${problem.related.text}\n` : '') + '\n'
     : '';
   const talk = earlier.map(m => `${m.role === 'user' ? 'STUDENT' : 'TUTOR'}: ${textOf(m)}`).join('\n\n');
-  const request = [{ role: 'user', content: `${given}${talk ? `CONVERSATION SO FAR:\n${talk}\n\n` : ''}LATEST MESSAGE FROM THE STUDENT:\n${latest}` }];
+  const settled = TychoTutor.confirmedNote(confirmedNumbers);
+  const request = [{ role: 'user', content: `${given}${settled ? `${settled}\n` : ''}${talk ? `CONVERSATION SO FAR:\n${talk}\n\n` : ''}LATEST MESSAGE FROM THE STUDENT:\n${latest}` }];
   try {
     let answer = await withRetries(() => callModel(request, TychoTutor.CHECK_PROMPT), onRetry);
-    let results = TychoTutor.calculate(TychoTutor.calculatorRequest(answer));
+    let results = TychoTutor.runCheck(answer);
     if (results.some(result => !result.ok)) {
       request.push(
         { role: 'assistant', content: answer },
         { role: 'user', content: `The calculator answered:\n${results.map(result => result.text).join('\n')}\n\nWrite the whole calculation again without the errors.` }
       );
       answer = await withRetries(() => callModel(request, TychoTutor.CHECK_PROMPT), onRetry);
-      results = TychoTutor.calculate(TychoTutor.calculatorRequest(answer));
+      const second = TychoTutor.runCheck(answer);
+      const good = list => list.filter(result => result.ok).length;
+      if (good(second) >= good(results)) results = second;
     }
-    const report = TychoTutor.checkReport(latest, results);
-    return report ? { calculations: results.map(result => result.text), report } : unchecked;
+    const report = TychoTutor.checkReport(latest, results, confirmedNumbers);
+    if (!report) return unchecked;
+    const confirmed = TychoTutor.compareNumbers(latest, results, confirmedNumbers)
+      .filter(entry => entry.status === 'agrees').map(({ text, name }) => ({ text, name }));
+    return { calculations: results.map(result => result.text), report, confirmed };
   } catch (error) {
     // A refused or empty check is worth going on without. After any other fault the reply fails too.
     if (![400, 413, 502].includes(error.status)) throw error;
@@ -1198,13 +1326,13 @@ async function checkStudentNumbers(history, onRetry) {
 
 // Lets the model have arithmetic worked out before it judges a student's number.
 async function answerWithCalculator(history, onRetry) {
-  const { calculations, report } = await checkStudentNumbers(history, onRetry);
+  const { calculations, report, confirmed } = await checkStudentNumbers(history, onRetry);
   const messages = [...history];
   if (report) messages[messages.length - 1] = { role: 'user', content: `${messages.at(-1).content}\n\n${report}` };
   for (let round = 0; ; round++) {
     const reply = await withRetries(() => callModel(messages), onRetry);
     const request = TychoTutor.calculatorRequest(reply);
-    if (!request) return { reply, calculations };
+    if (!request) return { reply, calculations, confirmed };
     if (round === MAX_CALCULATOR_ROUNDS) {
       // Whatever else this reply says was written before the calculation it asks for.
       throw new TychoTutor.ReplyError('TYCHO could not finish checking that answer. Please try again.', 0);
@@ -1391,16 +1519,19 @@ async function sendMessage() {
     const recentStudentText = recentHistory.filter(m => m.role === 'user').slice(-3).map(m => m.content).join('\n');
     const checked = TychoTutor.checkCitations(answered.reply, rag.sections, recentStudentText);
     const reply = checked.text;
+    const figures = retrievalReady ? figuresForReply(reply, rag.figures || [], text) : [];
+    confirmedNumbers = [...new Map([...confirmedNumbers, ...answered.confirmed].map(item => [item.text, item])).values()].slice(-20);
 
     removeThinking();
     conversationHistory.push({
       role: 'assistant',
       content: reply,
+      figures,
       mode,
       interaction_id: interactionId,
       imported: false
     });
-    const bubble = addMessage('tycho', reply, mode);
+    const bubble = addMessage('tycho', reply, mode, figures);
     logEvent('chat_response_received', {
       interaction_id: interactionId,
       mode,
@@ -1413,6 +1544,7 @@ async function sendMessage() {
       textbook_problem: currentProblem?.number || '',
       calculator: answered.calculations,
       removed_citations: checked.removed,
+      figures,
       coverage_level: rag.coverageLevel || 'unclassified',
       coverage_note: rag.coverageNote || '',
       retrieved_references: rag.sections,
@@ -1614,11 +1746,12 @@ function normalizeImportedMessages(source) {
     const role = rawRole === 'assistant' || rawRole === 'tycho' ? 'assistant'
       : rawRole === 'user' || rawRole === 'student' ? 'user' : null;
     if (!role || typeof message.text !== 'string' && typeof message.content !== 'string') return null;
-    const mode = ['guided', 'socratic', 'conceptual'].includes(message.mode) ? message.mode : undefined;
+    const mode = currentMode(message.mode);
     return {
       role,
       content: sanitizeLogText(message.text ?? message.content).slice(0, 20000),
       mode,
+      figures: Array.isArray(message.figures) ? message.figures.filter(id => /^[A-Z]{1,3}:\d{1,2}\.\d{1,3}$/.test(id)).slice(0, MAX_FIGURES) : undefined,
       interaction_id: message.interaction_id || `imported-${index + 1}`,
       imported: true
     };
@@ -1715,22 +1848,22 @@ function applyImportedSession(imported) {
   currentContinuityContext = buildContinuityContext(recentStart);
   currentRagContext = '';
   currentProblem = null;
+  confirmedNumbers = [];
   if (typeof TychoRAG !== 'undefined' && TychoRAG.isReady()) {
     for (const message of conversationHistory) {
-      if (message.role === 'user') currentProblem = TychoRAG.findProblem(message.content) || currentProblem;
+      if (message.role === 'user') currentProblem = TychoRAG.findProblem(message.content) || TychoRAG.switchBook(currentProblem, message.content) || currentProblem;
     }
   }
   lastTextbookQuery = [...conversationHistory].reverse().find(message => message.role === 'user')?.content || '';
 
-  if (['guided', 'socratic', 'conceptual'].includes(imported.mode)) {
-    document.getElementById('mode-select').value = imported.mode;
-  }
+  const importedMode = currentMode(imported.mode);
+  if (importedMode) document.getElementById('mode-select').value = importedMode;
 
   const restoredCards = restoreSavedReviewCards(imported.savedCards || []);
   const chatArea = document.getElementById('chat-area');
   chatArea.innerHTML = '';
   for (const message of conversationHistory) {
-    addMessage(message.role === 'assistant' ? 'tycho' : 'student', message.content, message.mode || imported.mode);
+    addMessage(message.role === 'assistant' ? 'tycho' : 'student', message.content, message.mode || importedMode, message.figures);
   }
   showResumeNotice(conversationHistory.length, restoredCards, imported.format);
   switchTab('chat');
@@ -1834,6 +1967,7 @@ function buildSessionLog(collectionText) {
     role: message.role === 'user' ? 'student' : 'tycho',
     mode: message.mode,
     text: sanitizeLogText(message.content),
+    figures: message.figures?.length ? message.figures : undefined,
     imported: Boolean(message.imported)
   }));
   return {
@@ -1885,56 +2019,88 @@ function exportSessionLog() {
 }
 
 // ══════════════════ SENDING THE LOG (only after the notice is acknowledged) ══════════════════
-const PENDING_KEY = 'tycho_pending_submission';
+// Events leave in numbered parts, a moment after they happen, so closing the tab loses little.
+// The relay keeps a part once however often it arrives, so sending again is always safe.
+// Parts wait in localStorage until they are saved, and go out at the next sign-in if need be.
+const LOG_KEY = 'tycho_log_';
+const LOG_PART_CHARS = 40000;     // browsers refuse a closing page's requests over 64 KB in total
 
-function submissionPayload() {
-  const log = buildSessionLog('session log without name or access ID, disclosed to students by notice and used by the instructor to improve the tool');
-  log.collection = {
-    basis: 'notice',
-    scope: 'single session',
-    notice_version: NOTICE_VERSION,
-    acknowledged_at_elapsed_ms: consentElapsedMs
-  };
-  return JSON.stringify(log);
+function scheduleLog() {
+  if (logTimer || !collectionConsent || !SUBMISSION_ENDPOINT) return;
+  logTimer = setTimeout(() => { logTimer = null; sendLog(); }, logWait);
 }
 
-// text/plain avoids a CORS preflight, which a closing page has no time for. Browsers refuse
-// keepalive bodies over 64 KB, so a longer log is sent normally and may be cut off by closing.
-function sendLog(payload) {
-  const body = JSON.stringify({ token: relayToken, log: JSON.parse(payload) });
-  return fetch(SUBMISSION_ENDPOINT, {
+function packLog() {
+  while (logEventsPacked < experienceEvents.length) {
+    const events = [];
+    let size = 0;
+    while (logEventsPacked < experienceEvents.length) {
+      const length = JSON.stringify(experienceEvents[logEventsPacked]).length;
+      if (events.length && size + length > LOG_PART_CHARS) break;
+      events.push(experienceEvents[logEventsPacked++]);
+      size += length;
+    }
+    logParts.push({ session: logSessionId, course: courseId, part: nextLogPart++, events });
+  }
+  storeLog(logSessionId, logParts);
+}
+
+function storeLog(session, parts) {
+  try {
+    if (parts.length) localStorage.setItem(LOG_KEY + session, JSON.stringify(parts));
+    else localStorage.removeItem(LOG_KEY + session);
+  } catch (e) {}   // storage full or blocked: the parts still go out from memory
+}
+
+// text/plain avoids a CORS preflight, which a closing page has no time for.
+// Resolves to true once the part is saved, or can never be accepted.
+async function sendLogPart(part, closing) {
+  const res = await fetch(SUBMISSION_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body,
-    keepalive: new Blob([body]).size < 60000
+    body: JSON.stringify({ token: relayToken, ...part }),
+    keepalive: closing
   });
+  return res.ok || [400, 403, 413].includes(res.status);
 }
 
-// Fired as the page is closing or going to the background. A copy is stashed locally,
-// so a log that did not arrive is sent again at the next sign-in on this browser.
-function submitLog() {
-  if (!collectionConsent || !SUBMISSION_ENDPOINT) return;
-  let payload;
-  try { payload = submissionPayload(); } catch (e) { return; }
-  try { localStorage.setItem(PENDING_KEY, payload); } catch (e) {}
-  if (relayToken) sendLog(payload).catch(() => {});
-}
-
-// Sends a log left by a PREVIOUS session. The receiver de-duplicates by session id,
-// so a double send is harmless.
-function flushPendingSubmission() {
-  if (!SUBMISSION_ENDPOINT || !relayToken) return;
-  let pending;
+async function sendLog() {
+  if (!collectionConsent || !SUBMISSION_ENDPOINT || !relayToken || !courseOpened || logSending) return;
+  logSending = true;
+  packLog();
   try {
-    pending = localStorage.getItem(PENDING_KEY);
-    if (!pending || JSON.parse(pending)?.session?.id === logSessionId) return;
-  } catch (e) { return; }
-  sendLog(pending).then(res => {
-    // Keep it unless it was saved, or can never be accepted. A newer log may have replaced it.
-    if ((res.ok || res.status === 400 || res.status === 413) && localStorage.getItem(PENDING_KEY) === pending) {
-      localStorage.removeItem(PENDING_KEY);
+    while (logParts.length) {
+      if (!await sendLogPart(logParts[0])) throw new Error('not saved');
+      logParts.shift();
+      storeLog(logSessionId, logParts);
     }
-  }).catch(() => {});
+    logWait = 2000;
+  } catch (e) {
+    logWait = Math.min(logWait * 2, 120000);   // try again later, less and less often
+  }
+  logSending = false;
+  if (logParts.length || logEventsPacked < experienceEvents.length) scheduleLog();
+}
+
+// The page is closing or going to the background, so nothing can wait its turn.
+function sendLogNow() {
+  if (!collectionConsent || !SUBMISSION_ENDPOINT || !relayToken || !courseOpened) return;
+  packLog();
+  for (const part of logParts) sendLogPart(part, true).catch(() => {});
+}
+
+// Sends what an earlier session on this browser could not.
+async function sendEarlierLogs() {
+  localStorage.removeItem('tycho_pending_submission');   // left by an earlier version
+  if (!SUBMISSION_ENDPOINT || !relayToken) return;
+  const keys = Object.keys(localStorage).filter(key => key.startsWith(LOG_KEY) && key !== LOG_KEY + logSessionId);
+  for (const key of keys) {
+    try {
+      const parts = JSON.parse(localStorage.getItem(key));
+      while (parts.length && await sendLogPart(parts[0])) parts.shift();
+      storeLog(key.slice(LOG_KEY.length), parts);
+    } catch (e) {}   // tried again at the next sign-in
+  }
 }
 
 // Data-collection notice handlers
@@ -1946,15 +2112,15 @@ function showConsent() {
 function resolveConsent() {
   collectionConsent = true;           // notice acknowledged → this session's log is collected
   consentElapsedMs = Math.round(performance.now() - logSessionStarted);
-  logEvent('collection_notice_ack', { version: NOTICE_VERSION });
+  logEvent('collection_notice_ack', { version: NOTICE_VERSION, app_version: APP_VERSION, schema_version: LOG_SCHEMA_VERSION, device_class: deviceClass() });
   const el = document.getElementById('consent');
   if (el) el.classList.add('hidden');
   document.getElementById('msg-input')?.focus();
 }
 
-window.addEventListener('pagehide', submitLog);
+window.addEventListener('pagehide', sendLogNow);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') submitLog();
+  if (document.visibilityState === 'hidden') sendLogNow();
 });
 
 // ══════════════════ STUDY TOOLS ══════════════════
@@ -2494,6 +2660,7 @@ function resetConversation() {
   currentRagContext = '';
   lastTextbookQuery = '';
   currentProblem = null;
+  confirmedNumbers = [];
   const chatArea = document.getElementById('chat-area');
   chatArea.innerHTML = '';
 

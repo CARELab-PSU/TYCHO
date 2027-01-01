@@ -23,7 +23,7 @@ It protects the key itself, fixes the model and answer length, and limits use: 1
 
 It does not stop a student from giving away an ID along with the password, though everyone using that ID shares one daily limit. Someone who can sign in could send questions that skip TYCHO's teaching rules. The class daily limit bounds what that can cost. If the password leaks, change it: everyone is signed out at once.
 
-The relay saves no questions, answers or logs. Its database holds only counters, with IDs and network addresses scrambled. The allowed lists themselves are readable by anyone who can open your Cloudflare account, which is a reason to use random codes instead of Penn State IDs.
+The relay's database holds three things: counters, with IDs and network addresses scrambled; private course files; and, if you turn them on, session logs. A log has the chat, the date and a random session code, but no name, ID or network address. The allowed lists themselves are readable by anyone who can open your Cloudflare account, which is a reason to use random codes instead of Penn State IDs.
 
 ## Setup
 
@@ -37,13 +37,30 @@ Before you start, confirm with whoever issued the key that it may power an app f
    - `PSU_API_KEY`: your Penn State key
    - `CLASS_PASSWORD`: the class password, at least 12 characters. Do not reuse the old access code, because a weak fingerprint of it is public in this repository's history.
 6. In the same place, add one list for each course, choosing the type **Text**: `ACCESS_AERSP450`, `ACCESS_SPCV` or `ACCESS_MCA`. Paste in the allowed IDs, separated by spaces, commas or new lines; a column copied from a spreadsheet works. Put your own ID in every list. Capital letters matter. A list can hold about 5 KB, or several hundred IDs.
-7. To collect session logs, add a **Secret** named `LOG_URL` with the address of your Power Automate flow. The old address is public in this repository's history, so make a new one and turn the old one off.
+7. To save session logs, add a **Secret** named `LOG_PASSWORD` with 16 or more characters. Keep it different from the other passwords and share it with nobody. If you added `LOG_URL` earlier, delete it, and turn off the old Power Automate flow: its address is public in this repository's history.
 8. Open the [relay check page](https://carelab-psu.github.io/TYCHO/relay/check.html), enter the Worker's address (it ends in `.workers.dev`), your access ID and the class password, and press **Check**. It shows whether sign-in works and which model answered, while TYCHO stays closed.
 9. Copy the Worker's address into `RELAY_URL` near the top of the script in `index.html`, with no slash at the end. Until you do this, TYCHO stays closed to everyone; this step reopens it with the new sign-in.
 
-Course files that must not be public go in an R2 bucket, which you can add later. Create one named `tycho-files` under **Storage & databases > R2**, upload each file under its course id (for example `spcv/question_bank.json`), and bind it to the Worker with the variable name `FILES`. R2 has a free allowance, but Cloudflare asks you to go through a checkout to turn it on.
+## Private course files
+
+Books and notes that must not be public go into the same D1 database, and TYCHO gives them only to signed-in people on that course.
+
+1. In the Worker's **Settings > Variables and Secrets**, add a **Secret** named `UPLOAD_PASSWORD` with 16 or more characters, then deploy. Keep it different from the class password and share it with nobody.
+2. Open the [upload page](https://carelab-psu.github.io/TYCHO/relay/upload.html), choose the course file (its name ends in `-private.json`), enter the Worker's address and that password, and press **Upload**.
+
+Uploading again replaces the earlier files of the courses in it, so choose a time when nobody is using TYCHO. Without `UPLOAD_PASSWORD`, nobody can upload. One course file can hold several courses: `{ "tycho_courses": { "aersp450": { "textbook_chunks.json": …, "course_scope.json": …, "question_bank.json": …, "figures.json": [ … ] }, "spcv": { … } } }`. `figures.json` is optional: a list of pictures (WebP, base64), described under `figures` in `textbook_chunks.json`, and only fetched when a reply shows one. Never commit a course file: this repository is public.
+
+An R2 bucket bound as `FILES`, with files named like `spcv/question_bank.json`, also works, but Cloudflare asks you to go through a checkout to turn R2 on.
 
 Enter the key and password only in Cloudflare. Never put them in a file, a commit or a chat.
+
+## Session logs
+
+TYCHO saves each message within a few seconds, so a closed tab loses little. Students see a notice about this before they start.
+
+Open the [logs page](https://carelab-psu.github.io/TYCHO/relay/logs.html) and enter the Worker's address and `LOG_PASSWORD`. You can read each session by class, download a class as one JSON file, and then clear what you downloaded from Cloudflare. Clearing cannot be undone, so keep the file safe. Without `LOG_PASSWORD`, no logs are saved.
+
+Students can type personal details even though they are asked not to, so treat the logs and downloads as private student work.
 
 ## Settings you can change
 

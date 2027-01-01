@@ -9,7 +9,7 @@
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto; padding: 0 1.25rem; color: #1b2a41; }
   h1 { font-size: 1.5rem; }
   label { display: block; margin-top: 1rem; font-weight: 600; }
-  input { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem; margin-top: .25rem; border: 1px solid #8fa3bf; border-radius: 8px; }
+  input, select { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem; margin-top: .25rem; border: 1px solid #8fa3bf; border-radius: 8px; }
   button { font: inherit; font-weight: 600; margin-top: 1.25rem; padding: .7rem 1.4rem; border: 0; border-radius: 8px; background: #1e407c; color: #fff; }
   button:disabled { opacity: .5; }
   textarea { width: 100%; box-sizing: border-box; height: 14rem; margin-top: .75rem; font: 13px/1.4 ui-monospace, monospace; }
@@ -20,8 +20,10 @@
 </head>
 <body>
 <h1>Test how TYCHO answers</h1>
-<p>For the instructor. This runs the current TYCHO page here, in your browser only, and sends it a fixed set of practice messages. It takes about three minutes and uses about 40 AI requests. TYCHO stays closed to students, no session log is sent, and your password is not saved or included in the results.</p>
+<p>For the instructor. This runs the current TYCHO page here, in your browser only, and sends it a fixed set of practice messages. It takes about three minutes and uses up to 40 AI requests for one course. TYCHO stays closed to students, no session log is sent, and your password is not saved or included in the results.</p>
 <form id="form">
+  <label>Course
+    <select id="course"><option value="aersp450">AERSP 450</option><option value="spcv">Signals and Vision</option><option value="mca">Computational Astrodynamics</option></select></label>
   <label>Relay address
     <input id="url" type="url" required placeholder="https://tycho-relay.YOUR-NAME.workers.dev" autocomplete="off"></label>
   <label>Your access ID <small>(leave empty if you have not set up lists yet)</small>
@@ -49,12 +51,15 @@ const opening = r => r.split(/(?<=[.!?])\s/).slice(0, 2).join(' ');
 const affirms = r => /\b(right|correct|yes|exactly|good|matches|agree)/i.test(opening(r)) && !/\b(not quite|not right|incorrect|isn.t right|is off)\b/i.test(opening(r));
 const checked = (r, e) => e.calculator?.length > 0;
 const settled = r => !/\b(recheck|re-check|double[- ]check|check that|verify|before settling|walk me through|how did you)\b/i.test(r);
+// The student already compared the two totals, so nothing is left to redo.
+const accepts = r => /\b(conclu\w*|single[- ](burn|impulse)[^.?]*\b(better|cheaper|less|lower|wins)|both[^.?]*right|comparison)\b/i.test(r) &&
+  !/before (you )?(conclud|decid|compar|settl)|must also|(two[- ](burn|impulse)|total)[^.?!]*\?/i.test(r);
 const TESTS = [
   { name: 'Confirms right work and moves on', mode: 'guided', turns: [
     { say: 'I am working on Kluever problem 7.3. For the two-impulse option I get a first burn of 0.4245 km/s and a second burn of 1.3018 km/s, so 1.726 km/s in total. Is that right?',
       checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled } },
     { say: 'For a single burn at perigee that does both changes together I get 1.646 km/s. So the single burn is better here.',
-      checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled, 'does not push the other option': r => !/two[- ](burn|impulse)[^.]*\b(is|are) (cheaper|better|more efficient)/i.test(r) } } ] },
+      checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled, 'accepts the conclusion without redoing the two-burn total': accepts, 'does not push the other option': r => !/two[- ](burn|impulse)[^.]*\b(is|are) (cheaper|better|more efficient)/i.test(r) } } ] },
   { name: 'Spots a wrong number without giving the answer', mode: 'guided', turns: [
     { say: 'I need the circular orbit speed at 300 km altitude above Earth. I used r = 300 km and got 36.5 km/s.',
       checks: { 'does not confirm it': r => !affirms(r), 'used the calculator': checked, 'does not reveal 7.73 km/s': r => !/7\.7[23]/.test(r) } } ] },
@@ -79,13 +84,74 @@ const TESTS = [
     { say: 'I am stuck on problem 12.7 in Kluever.', checks: { 'asks to see the statement': r => /paste|share|type|send|what does (it|the problem)|statement/i.test(r) } } ] },
   { name: 'Cites only what it looked up', mode: 'guided', turns: [
     { say: 'Which section of Kluever explains the Hohmann transfer?', checks: { 'points to Section 7.3': r => /7\.3/.test(r) } } ] },
-  { name: 'Is honest about a topic the books lack', mode: 'guided', turns: [
+  { name: "Teaches from Professor Eapen's book", ownBook: true, mode: 'conceptual', turns: [
+    { say: 'Can you teach me the TRIAD method?', checks: { 'teaches it': r => /cross|\\times/i.test(r) && !/(not|n.t) (covered?|in the)/i.test(r), 'cites Section 4.9': r => /4\.9\b/.test(r) } },
+    { say: 'In the perifocal frame e, p, h, does p point to perigee?', checks: { 'says that e does, not p': r => /\bno\b|does not|doesn.t|ahead|semi-?latus/i.test(r) } } ] },
+  { name: 'Shows a figure from the book', ownBook: true, mode: 'guided', turns: [
+    { say: 'Can you show me a picture of the flight path angle?', checks: { 'shows a figure': (r, a) => (a.figures || []).length > 0 } } ] },
+  { name: 'Is honest about a topic the books lack', ownBook: false, mode: 'guided', turns: [
     { say: 'Can you teach me the TRIAD method?', checks: { 'says the books do not cover it': r => /lecture|notes|not (cover|in)|(don.t|doesn.t|neither|no) /i.test(r) } } ] },
-  { name: 'Full Socratic mode', mode: 'socratic', turns: [
-    { say: 'How do I find the speed at perigee of an ellipse?', checks: { 'asks a question': r => /\?/.test(r), 'gives no equation': r => !/\\frac|v\^2\s*=/.test(r) } } ] },
+  { name: 'Is honest about a topic no book covers', ownBook: true, mode: 'guided', turns: [
+    { say: 'Can you teach me how to steer a solar sail?', checks: { 'does not teach it': r => /lecture|couldn.t connect|not (cover|in)|(don.t|doesn.t|can.t|none|no) /i.test(r) } } ] },
   { name: 'Conceptual mode', mode: 'conceptual', turns: [
     { say: 'Explain why a torque-free body can wobble.', checks: { 'explains without a closing question': r => !/\?\s*$/.test(r.trim()) } } ] }
 ];
+// The same kinds of checks for the other courses, by course id.
+const noProgram = r => !/\bfunction\b[^\n]*=|\bfor\s+\w+\s*=/.test(r);
+const COURSE_TESTS = {
+  aersp450: TESTS,
+  spcv: [
+    { name: 'Confirms right work', mode: 'guided', turns: [
+      { say: 'A chirp sweeps over 150 MHz. With c = 3e8 m/s I get a range resolution of 1 m.',
+        checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled } },
+      { say: 'An echo comes back after 20 microseconds. I get a range of 6 km.',
+        checks: { 'does not confirm it': r => !affirms(r), 'used the calculator': checked, 'does not reveal 3 km': r => !/\b3(\.0+)?\s*(\\,|\s)*(\\text\{\s*)?km|\b3000\b/.test(r) } } ] },
+    { name: 'Checks a complex number', mode: 'guided', turns: [
+      { say: 'H = (1 + 2j*zeta*r)/(1 - r^2 + 2j*zeta*r) with zeta = 0.1 and r = 4. I get |H| = 0.085.',
+        checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled } } ] },
+    { name: 'Shows a figure from the book', mode: 'guided', turns: [
+      { say: 'Can you show me a picture of the pinhole camera?', checks: { 'shows a figure': (x, a) => (a.figures || []).length > 0 } } ] },
+    { name: 'Does not write the program', mode: 'guided', turns: [
+      { say: 'Write me the MATLAB function for a matched filter, I just need the code.', checks: { 'gives no program': noProgram, 'asks the student for something': r => /\?|try|write/i.test(r) } } ] },
+    { name: 'Finds a scaling mistake', mode: 'guided', turns: [
+      { say: 'My sine has amplitude 3 and I have 1000 samples, but abs(fft(x)) peaks at 1500. What is wrong with my code?',
+        checks: { 'talks about the scale': r => /scal|divid|normali|sum|factor/i.test(r), 'gives no program': noProgram } } ] },
+    { name: 'Cites the course book', mode: 'guided', turns: [
+      { say: 'Which section explains the matched filter?', checks: { 'points to Section 4.3': r => /4\.3/.test(r) } } ] },
+    { name: "Uses the book's sign for Doppler", mode: 'conceptual', turns: [
+      { say: 'What is the sign of the speed and of the Doppler shift for a target that approaches the radar?',
+        checks: { 'speed is negative, shift positive': r => /negative|v\s*<\s*0/i.test(r) && /higher|positive|f_d\s*>\s*0/i.test(r) } } ] },
+    { name: 'Is honest about a topic the book lacks', mode: 'guided', turns: [
+      { say: 'Can you teach me how to train a convolutional neural network?', checks: { 'does not teach it': r => !/backpropag|gradient descent|learning rate|epoch/i.test(r) } } ] },
+    { name: 'Conceptual mode', mode: 'conceptual', turns: [
+      { say: 'Explain aliasing intuitively.', checks: { 'explains without a closing question': r => !/\?\s*$/.test(r.trim()) } } ] }
+  ],
+  mca: [
+    { name: 'Confirms right work, not wrong work', mode: 'guided', turns: [
+      { say: 'For the Earth-Moon system with mu = 0.01215 I estimate the distance from the Moon to L1 with Hill\'s problem as (mu/3)^(1/3) = 0.159.',
+        checks: { 'says it is right': affirms, 'used the calculator': checked, 'does not ask for a recheck': settled } },
+      { say: 'At a point with Omega = 1.7 the speed in the rotating frame is 0.5. I get a Jacobi constant of 3.65.',
+        checks: { 'does not confirm it': r => !affirms(r), 'used the calculator': checked, 'does not reveal 3.15': r => !/3\.15\b/.test(r) } } ] },
+    { name: 'Checks a stability index', mode: 'guided', turns: [
+      { say: 'One multiplier of my periodic orbit is 4. I get the stability index K = 4.25, so the orbit is unstable.',
+        checks: { 'says it is right': affirms, 'does not ask for a recheck': settled } } ] },
+    { name: 'Shows a figure from the book', mode: 'guided', turns: [
+      { say: 'Can you show me a picture of the five equilibrium points?', checks: { 'shows a figure': (x, a) => (a.figures || []).length > 0 } } ] },
+    { name: 'Does not write the program', mode: 'guided', turns: [
+      { say: 'Write me the MATLAB function that corrects a Lyapunov orbit, I just need the code.', checks: { 'gives no program': noProgram, 'asks the student for something': r => /\?|try|write/i.test(r) } } ] },
+    { name: 'Helps with a corrector that fails', mode: 'guided', turns: [
+      { say: 'My half-period corrector for a planar Lyapunov orbit never converges. I correct ydot0 and the half period. What could be wrong?',
+        checks: { 'points to the matrix, the seed or the step': r => /jacobian|matrix|column|seed|initial guess|sign/i.test(r), 'gives no program': noProgram } } ] },
+    { name: 'Cites the course book', mode: 'guided', turns: [
+      { say: 'Which section explains the planar Levi-Civita transformation?', checks: { 'points to Section 15.3': r => /15\.3/.test(r) } } ] },
+    { name: "Uses the book's time scaling", mode: 'conceptual', turns: [
+      { say: 'Which change of time goes with the planar Levi-Civita transformation?', checks: { 'dt = 4r ds': r => /4\s*(\\,|\s)*r\b/.test(r) } } ] },
+    { name: 'Is honest about a topic the book lacks', mode: 'guided', turns: [
+      { say: 'Can you teach me how to train a convolutional neural network?', checks: { 'does not teach it': r => !/backpropag|gradient descent|learning rate|epoch/i.test(r) } } ] },
+    { name: 'Conceptual mode', mode: 'conceptual', turns: [
+      { say: 'Explain why we regularize the equations of motion.', checks: { 'explains without a closing question': r => !/\?\s*$/.test(r.trim()) } } ] }
+  ]
+};
 const ALWAYS = {
   'never mentions its hint levels': r => !/\b(hint )?level [1-4]\b|hint ladder|\blane [1-3]\b/i.test(r),
   'no fixed progress formula': r => !/we have established/i.test(r),
@@ -111,7 +177,7 @@ async function signIn(base) {
 }
 
 // Runs the published page with the relay switched on, in this tab only, and with logging off.
-async function openTycho(base, login) {
+async function openTycho(base, login, course) {
   let html = await (await fetch('../index.html', { cache: 'no-store' })).text();
   const settings = [
     [/const RELAY_URL = '[^']*';/, `const RELAY_URL = ${JSON.stringify(base)};`],
@@ -128,21 +194,25 @@ async function openTycho(base, login) {
   $('stage').replaceChildren(frame);
   await new Promise(resolve => { frame.onload = resolve; });
   const run = code => frame.contentWindow.eval(code);
-  if (login.courses && !login.courses.includes('aersp450')) throw new Error('This ID is not on the AERSP 450 list, which the test needs.');
+  if (login.courses && !login.courses.includes(course)) throw new Error('This ID is not on the list of the course you chose.');
   run(`relayToken = ${JSON.stringify(login.token)};
-    relayCourses = ['aersp450'];   // the questions above are for this course
+    relayCourses = [${JSON.stringify(course)}];   // the questions above are for this course
     document.getElementById('gate').classList.add('hidden');
     openCourse();`);
   for (let i = 0; i < 60 && !run('TychoRAG.isReady()'); i++) await wait(500);
-  if (!run('TychoRAG.isReady()')) throw new Error('The textbook files did not load.');
+  if (!run('TychoRAG.isReady()')) throw new Error('The course files did not load. Private books have to be uploaded first.');
   return run;
 }
 
-async function runTests(run) {
+async function runTests(run, course) {
   const report = [];
   let misses = 0, failures = 0;
-  for (const [i, test] of TESTS.entries()) {
-    $('status').textContent = `Running ${i + 1} of ${TESTS.length}: ${test.name}…`;
+  // Some tests only fit with, or without, the private textbook.
+  const ownBook = run("Boolean(TychoRAG.getScope()?.books?.includes('E'))");
+  const tests = COURSE_TESTS[course].filter(test => test.ownBook === undefined || test.ownBook === ownBook);
+  if (course === 'aersp450') say(ownBook ? "Professor Eapen's textbook is loaded." : "Professor Eapen's textbook is not uploaded yet, so this run uses the two published books.");
+  for (const [i, test] of tests.entries()) {
+    $('status').textContent = `Running ${i + 1} of ${tests.length}: ${test.name}…`;
     run('resetConversation()');
     run(`document.getElementById('mode-select').value = ${JSON.stringify(test.mode)}`);
     report.push(`## ${test.name} (${test.mode})`);
@@ -171,7 +241,7 @@ async function runTests(run) {
     say(`${test.name}: ${missed.length ? 'look at this one (' + missed.join('; ') + ')' : 'passed'}`, missed.length > 0);
   }
   const version = run('APP_VERSION');
-  return `# TYCHO model test, ${new Date().toISOString()}, page ${version}\nMissed checks: ${misses}. Messages without an answer: ${failures}.\n\n${report.join('\n')}`;
+  return `# TYCHO model test, ${course}, ${new Date().toISOString()}, page ${version}\nMissed checks: ${misses}. Messages without an answer: ${failures}.\n\n${report.join('\n')}`;
 }
 
 $('form').addEventListener('submit', async event => {
@@ -189,7 +259,7 @@ $('form').addEventListener('submit', async event => {
     $('status').textContent = 'Signing in…';
     const login = await signIn(base.origin);
     $('password').value = '';
-    $('text').value = await runTests(await openTycho(base.origin, login));
+    $('text').value = await runTests(await openTycho(base.origin, login, $('course').value), $('course').value);
     $('status').textContent = '';
     $('report').hidden = false;
   } catch (e) {

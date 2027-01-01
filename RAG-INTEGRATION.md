@@ -44,7 +44,7 @@ the conversation history — it's recomputed fresh from each new user message.
 This keeps your rolling 6-message window clean and means the context always
 matches the *current* question, not a stale one.
 
-## Step 4 — one line in the Socratic prompt (optional but recommended)
+## Step 4 — one line in the system prompt (optional but recommended)
 
 Add to TYCHO's permanent identity rules:
 
@@ -83,3 +83,7 @@ test this version with real students first.
 ~1,500 extra input tokens on technical questions, 0 on small talk. At
 Groq/Gemini free-tier or DeepSeek pricing this is negligible; on Claude/GPT
 it's roughly a tenth of a cent per message.
+
+## Private course files
+
+`course_scope.json` may list its books, for example `"books": ["K", "SJ", "E"]`; `E` switches on the instructions for Professor Eapen's textbook. `textbook_chunks.json` may hold equations in LaTeX, and a `problems` list (`{ "b": book, "n": number, "p": page, "t": statement }`) for a book whose problems were already separated. `guidance` in the same file is added to TYCHO's instructions after sign-in: use it for a private book's contents and conventions. `routes` lists sections that a kind of question should find first, as text patterns: `{ "query": "quaternion", "sections": { "E": ["^4\\.5"] } }`. These files are uploaded with `relay/upload.html` and never committed.

@@ -5,11 +5,14 @@
 // Settings > Variables and Secrets, with the type "Secret":
 //   PSU_API_KEY      the Penn State gateway key
 //   CLASS_PASSWORD   the class password (12 or more characters)
-//   LOG_URL          optional: the Power Automate address that saves session logs
 // Add one allowed list per course as type "Text", named ACCESS_ plus the course id:
 //   ACCESS_AERSP450  everyone who may use that course, separated by spaces, commas or lines
-// It also needs a D1 database bound as DB, which only stores usage counters. An R2 bucket
-// bound as FILES is optional and holds private course files, named like spcv/question_bank.json.
+// Optional, for uploading private course files with relay/upload.html, also type "Secret":
+//   UPLOAD_PASSWORD  16 or more characters, known only to the instructor
+// To save session logs and read them with relay/logs.html, also type "Secret":
+//   LOG_PASSWORD     16 or more characters, known only to the instructor
+// It also needs a D1 database bound as DB, which stores usage counters, private course files
+// and session logs. An R2 bucket bound as FILES, with names like spcv/question_bank.json, also works.
 
 // Any of these can be overridden by a plain-text variable of the same name.
 const DEFAULTS = {
@@ -30,9 +33,15 @@ const DEFAULTS = {
 };
 
 const MAX_BODY_BYTES = 300000;
-const MAX_LOG_BYTES = 2000000;
-const FILES_PER_DAY = 200;          // one person
-const LOGS_PER_DAY = 300;           // one person; a log is re-sent each time the tab is hidden
+const MAX_LOG_BYTES = 1000000;      // one part of a log; D1 allows 2 MB a row
+const FILES_PER_DAY = 1000;         // one person; opening a course takes about seven requests
+const MAX_PIECE_CHARS = 600000;     // D1 allows 2 MB a row
+const MAX_PIECES = 400;             // of one course file; each figure is a piece of figures.json
+const COURSE_ID = /^[a-z0-9]{1,20}$/;
+const FILE_NAME = /^[a-z_]{1,40}\.json$/;
+const FILE_VERSION = /^[a-z0-9]{8,40}$/;
+const LOG_PARTS_PER_DAY = 3000;     // one person; a message and its reply take one or two parts
+const SESSION_ID = /^[A-Za-z0-9-]{8,60}$/;
 const MAX_MESSAGES = 40;
 const enc = new TextEncoder();
 
@@ -77,7 +86,9 @@ export default {
       if (path === '/login') return reply(200, await login(request, env, cfg));
       if (path === '/chat') return reply(200, await chat(request, env, cfg));
       if (path === '/file') return new Response(await courseFile(request, env), { headers });
-      if (path === '/log') return reply(200, await saveLog(request, env, cfg));
+      if (path === '/upload') return reply(200, await uploadPiece(request, env));
+      if (path === '/log') return reply(200, await saveLog(request, env));
+      if (path === '/logs') return reply(200, await readLogs(request, env));
       throw new Refusal(404, 'Not found.');
     } catch (err) {
       if (err instanceof Refusal) return reply(err.status, { error: { message: err.message } });
@@ -203,42 +214,112 @@ async function callGateway(url, keyHeaders, body, readText, timeoutMs) {
 // Course files that must not be public, given only to people on that course's list.
 async function courseFile(request, env) {
   const { person, data } = await openCourse(request, env);
-  if (!/^[a-z_]{1,40}\.json$/.test(data.name)) throw new Refusal(400, 'The request was not understood.');
+  if (!FILE_NAME.test(data.name)) throw new Refusal(400, 'The request was not understood.');
   const now = Date.now();
   if (await count(env, `file:${person}:${new Date(now).toISOString().slice(0, 10)}`, now + 2 * 86400000) > FILES_PER_DAY)
     throw new Refusal(429, 'You have opened TYCHO too many times today. Try again tomorrow.');
+  const missing = () => new Refusal(404, 'This course file is not available yet.');
+  // Pieces are fetched one by one, still compressed, because a free Worker gets very little computing time.
+  if (data.piece !== undefined) {
+    if (!FILE_VERSION.test(data.version) || !Number.isInteger(data.piece)) throw new Refusal(400, 'The request was not understood.');
+    const row = await env.DB.prepare('SELECT data FROM course_pieces WHERE course = ? AND name = ? AND version = ? AND piece = ?')
+      .bind(data.course, data.name, data.version, data.piece).first();
+    if (!row) throw missing();
+    return row.data;
+  }
+  const current = await env.DB.prepare('SELECT version, pieces FROM course_files WHERE course = ? AND name = ?')
+    .bind(data.course, data.name).first();
+  if (current) return JSON.stringify({ version: current.version, pieces: current.pieces });
   const file = env.FILES && await env.FILES.get(`${data.course}/${data.name}`);
-  if (!file) throw new Refusal(404, 'This course file is not available yet.');
+  if (!file) throw missing();
   return file.body;
 }
 
-// Passes a session log on to the instructor's storage. The relay keeps no copy and adds nothing
-// about who sent it. The pass travels in the body because a closing page cannot send headers reliably.
-async function saveLog(request, env, cfg) {
-  const { token, log } = await readJson(request, MAX_LOG_BYTES);
-  const { person } = await checkToken(typeof token === 'string' ? token : '', env);
-  if (!log || typeof log !== 'object' || !log.session) throw new Refusal(400, 'The request was not understood.');
-  if (!env.LOG_URL) throw new Refusal(503, 'Log collection is not set up.');
+// Takes one piece of a course file from the instructor's upload page. The new file replaces the
+// old one only when every piece is here, so nobody is ever given half a file.
+async function uploadPiece(request, env) {
+  const { course, name, version, piece, pieces, data } =
+    await openInstructor(request, env, 'UPLOAD_PASSWORD', MAX_PIECE_CHARS + 2000);
+
+  const ok = COURSE_ID.test(course) && FILE_NAME.test(name) && FILE_VERSION.test(version) &&
+    Number.isInteger(pieces) && pieces >= 1 && pieces <= MAX_PIECES && Number.isInteger(piece) && piece >= 0 && piece < pieces &&
+    typeof data === 'string' && data.length > 0 && data.length <= MAX_PIECE_CHARS;
+  if (!ok) throw new Refusal(400, 'The upload was not understood.');
+  await env.DB.prepare('INSERT OR REPLACE INTO course_pieces (course, name, version, piece, data) VALUES (?, ?, ?, ?, ?)')
+    .bind(course, name, version, piece, data).run();
+  const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM course_pieces WHERE course = ? AND name = ? AND version = ?')
+    .bind(course, name, version).first();
+  if (n < pieces) return { complete: false };
+  await env.DB.batch([
+    env.DB.prepare('INSERT OR REPLACE INTO course_files (course, name, version, pieces) VALUES (?, ?, ?, ?)').bind(course, name, version, pieces),
+    env.DB.prepare('DELETE FROM course_pieces WHERE course = ? AND name = ? AND version <> ?').bind(course, name, version)
+  ]);
+  return { complete: true };
+}
+
+// Saves one part of a session log. The page sends a part after each exchange, so little is lost
+// when a tab closes. Nothing saved says who sent it: a log has only its own random session code.
+// The pass travels in the body because a closing page cannot send headers reliably.
+async function saveLog(request, env) {
+  const { token, session, course, part, events } = await readJson(request, MAX_LOG_BYTES);
+  const { person, courses } = await checkToken(typeof token === 'string' ? token : '', env);
+  if (!courses.includes(course)) throw new Refusal(403, 'You are not on the list for this course.');
+  const ok = typeof session === 'string' && SESSION_ID.test(session) && Number.isInteger(part) && part >= 0 &&
+    Array.isArray(events) && events.length > 0;
+  if (!ok) throw new Refusal(400, 'The request was not understood.');
+  if (!env.LOG_PASSWORD) throw new Refusal(403, 'Log collection is off.');
   const now = Date.now();
-  if (await count(env, `log:${person}:${new Date(now).toISOString().slice(0, 10)}`, now + 2 * 86400000) > LOGS_PER_DAY)
-    throw new Refusal(429, 'Too many logs today.');
-  let status = 0;
-  try {
-    const res = await fetch(env.LOG_URL, {
-      method: 'POST',
-      redirect: 'manual',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(log),
-      signal: AbortSignal.timeout(30000)
-    });
-    if (res.ok) return { saved: true };
-    status = res.status;
-  } catch (err) { /* reported below */ }
-  console.error('Log storage status:', status);
-  throw new Refusal(502, 'The log could not be saved.');
+  const day = new Date(now).toISOString().slice(0, 10);
+  if (await count(env, `log:${person}:${day}`, now + 2 * 86400000) > LOG_PARTS_PER_DAY) throw new Refusal(429, 'Too many logs today.');
+  const messages = events.filter(event => event?.type === 'chat_message_sent').length;
+  // A part that is sent twice is kept once.
+  await env.DB.prepare('INSERT OR IGNORE INTO session_logs (session, part, course, day, messages, events) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(session, part, course, day, messages, JSON.stringify(events)).run();
+  return { saved: true };
+}
+
+// Lets the instructor list, read and clear the saved logs from relay/logs.html.
+async function readLogs(request, env) {
+  const data = await openInstructor(request, env, 'LOG_PASSWORD');
+  if (data.action === 'list') {
+    const { results } = await env.DB.prepare(
+      'SELECT session, course, MIN(day) AS day, COUNT(*) AS parts, SUM(messages) AS messages FROM session_logs GROUP BY session, course ORDER BY day DESC, session LIMIT 5000'
+    ).all();
+    return { sessions: results };
+  }
+  if (data.action === 'read' && typeof data.session === 'string') {
+    const { results } = await env.DB.prepare('SELECT part, events FROM session_logs WHERE session = ? ORDER BY part').bind(data.session).all();
+    return { parts: results };
+  }
+  // Deletes only the parts named, so anything that arrived after the download stays.
+  if (data.action === 'clear' && Array.isArray(data.sessions) && data.sessions.length > 0 && data.sessions.length <= 20 &&
+      data.sessions.every(item => typeof item?.session === 'string' && Array.isArray(item.parts) && item.parts.every(Number.isInteger))) {
+    const done = await env.DB.batch(data.sessions.map(item =>
+      env.DB.prepare('DELETE FROM session_logs WHERE session = ? AND part IN (SELECT value FROM json_each(?))').bind(item.session, JSON.stringify(item.parts))));
+    return { cleared: done.length };
+  }
+  throw new Refusal(400, 'The request was not understood.');
 }
 
 // ── Helpers ──
+
+// Reads a request from one of the instructor's own pages, which carry a password of their own.
+// The secret's name is safe to show: it only tells the instructor what to add in Cloudflare.
+async function openInstructor(request, env, secret, maxBytes) {
+  const wanted = (env[secret] || '').trim();
+  if (wanted.length < 16) throw new Refusal(503, `This is off. Add ${secret}, with 16 or more characters, in Cloudflare.`);
+  const now = Date.now();
+  const windowMs = 15 * 60000;
+  const network = await hmac(env, 'ip:' + (request.headers.get('CF-Connecting-IP') || 'unknown'));
+  const failKey = `fail-${secret}:${network}:${Math.floor(now / windowMs)}`;
+  // Counted before the password is checked, as in login. A correct password gives its count back.
+  if (await count(env, failKey, now + windowMs) > 20) throw new Refusal(429, 'Too many failed tries from this network. Try again in 15 minutes.');
+  const data = await readJson(request, maxBytes);
+  const given = await hmac(env, `${secret}:` + (typeof data.password === 'string' ? data.password.trim() : ''));
+  if (!sameText(given, await hmac(env, `${secret}:` + wanted))) throw new Refusal(401, 'That password was not accepted.');
+  await env.DB.prepare('UPDATE usage SET n = n - 1 WHERE id = ?').bind(failKey).run();
+  return data;
+}
 
 // Who may use what, as scrambled person -> course ids. Built once per list version.
 let accessCache = { source: '', map: new Map() };
@@ -337,6 +418,9 @@ let tableReady = false;
 async function ensureTable(env) {
   if (tableReady) return;
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS usage (id TEXT PRIMARY KEY, n INTEGER NOT NULL, expires INTEGER NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS course_files (course TEXT, name TEXT, version TEXT NOT NULL, pieces INTEGER NOT NULL, PRIMARY KEY (course, name))').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS course_pieces (course TEXT, name TEXT, version TEXT, piece INTEGER, data TEXT NOT NULL, PRIMARY KEY (course, name, version, piece))').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS session_logs (session TEXT, part INTEGER, course TEXT NOT NULL, day TEXT NOT NULL, messages INTEGER NOT NULL, events TEXT NOT NULL, PRIMARY KEY (session, part))').run();
   tableReady = true;
 }
 

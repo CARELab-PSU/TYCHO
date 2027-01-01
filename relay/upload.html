@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Upload TYCHO course files</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem; color: #1b2a41; }
+  h1 { font-size: 1.5rem; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; font: inherit; padding: .6rem; margin-top: .25rem; border: 1px solid #8fa3bf; border-radius: 8px; }
+  button { font: inherit; font-weight: 600; margin-top: 1.25rem; padding: .7rem 1.4rem; border: 0; border-radius: 8px; background: #1e407c; color: #fff; }
+  button:disabled { opacity: .5; }
+  li { margin: .5rem 0; }
+  .bad { color: #b3261e; }
+</style>
+</head>
+<body>
+<h1>Upload TYCHO course files</h1>
+<p>For the instructor. This puts the private books, figures, topics and study questions of one or more courses into your relay, where only signed-in people on each course can open them. They never go on the public site. Uploading again replaces the earlier files, so choose a time when nobody is using TYCHO.</p>
+<form id="form">
+  <label>Course file <small>(its name ends in -private.json)</small>
+    <input id="file" type="file" accept=".json,application/json" required></label>
+  <label>Relay address
+    <input id="url" type="url" required placeholder="https://tycho-relay.YOUR-NAME.workers.dev" autocomplete="off"></label>
+  <label>Upload password <small>(UPLOAD_PASSWORD in Cloudflare, not the class password)</small>
+    <input id="password" type="password" required autocomplete="off"></label>
+  <button>Upload</button>
+</form>
+<ol id="results" aria-live="polite"></ol>
+<script>
+const PIECE = 500000;      // characters; the relay refuses more than 600,000
+const NAMES = ['textbook_chunks.json', 'course_scope.json', 'question_bank.json', 'figures.json'];
+const $ = id => document.getElementById(id);
+function say(text, bad) {
+  const li = document.createElement('li');
+  li.textContent = text;
+  if (bad) li.className = 'bad';
+  $('results').appendChild(li);
+  return li;
+}
+async function pack(value) {
+  const stream = new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 30000) text += String.fromCharCode(...bytes.subarray(i, i + 30000));
+  return btoa(text);
+}
+async function send(base, body) {
+  const post = () => fetch(base + '/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  // With hundreds of figures to send, one short fault should not stop the upload. Sending a piece twice is harmless.
+  let res;
+  for (let attempt = 1; ; attempt++) {
+    try { res = await post(); } catch (e) { if (attempt === 3) throw e; }
+    if (res && (res.status < 500 || res.status === 503 || attempt === 3)) break;
+    res = null;
+    await new Promise(resolve => setTimeout(resolve, 1500 * attempt));
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(res.status === 404 ? 'The relay does not know how to take uploads yet. Paste the newest worker.js into Cloudflare and deploy it.'
+    : data.error?.message || 'error ' + res.status);
+  return data;
+}
+async function upload() {
+  let base;
+  try { base = new URL($('url').value.trim()); } catch (e) { /* reported below */ }
+  // The password and the books only ever go to a Cloudflare Worker over an encrypted connection.
+  if (!base || base.protocol !== 'https:' || !base.hostname.endsWith('.workers.dev')) {
+    return say('The address should start with https:// and end with .workers.dev.', true);
+  }
+  let bundle;
+  try { bundle = JSON.parse(await $('file').files[0].text()); } catch (e) { /* reported below */ }
+  // One file can hold several courses: { tycho_courses: { "<course id>": { "<file name>": ... } } }
+  const courses = Object.entries(bundle?.tycho_courses || {});
+  const isCourse = ([id, files]) => /^[a-z0-9]{1,20}$/.test(id) && files && Object.keys(files).length && Object.keys(files).every(name => NAMES.includes(name)) &&
+    (!files['figures.json'] || (Array.isArray(files['figures.json']) && files['figures.json'].length > 0));
+  if (!courses.length || !courses.every(isCourse)) return say('This is not a TYCHO course file.', true);
+  for (const [course, files] of courses) {
+    const version = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    for (const name of Object.keys(files)) {
+      const line = say(`${course} ${name}: preparing…`);
+      // Figures are compressed pictures already and are opened one at a time, so each is a piece of its own.
+      const text = name === 'figures.json' ? '' : await pack(files[name]);
+      const parts = name === 'figures.json' ? files[name]
+        : Array.from({ length: Math.ceil(text.length / PIECE) }, (_, i) => text.slice(i * PIECE, (i + 1) * PIECE));
+      const pieces = parts.length;
+      let done = false;
+      for (let piece = 0; piece < pieces; piece++) {
+        line.textContent = `${course} ${name}: sending ${piece + 1} of ${pieces}…`;
+        done = (await send(base.origin, { password: $('password').value, course, name, version, piece, pieces,
+          data: parts[piece] })).complete;
+      }
+      if (!done) throw new Error(`${course} ${name} did not arrive completely. Please try again.`);
+      line.textContent = `${course} ${name}: uploaded`;
+    }
+  }
+  say(`Done: ${courses.map(([id]) => id).join(', ')}. People on ${courses.length > 1 ? 'these courses' : 'this course'} get the files the next time they open TYCHO.`);
+  $('password').value = '';
+}
+$('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('results').textContent = '';
+  const button = document.querySelector('button');
+  button.disabled = true;
+  try { await upload(); }
+  catch (e) { say(e instanceof TypeError ? 'The relay could not be reached. Check the address and your connection.' : 'The upload stopped: ' + e.message, true); }
+  finally { button.disabled = false; }
+});
+</script>
+</body>
+</html>
